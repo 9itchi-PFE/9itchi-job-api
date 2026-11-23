@@ -1,0 +1,76 @@
+package handlers
+
+import (
+	"net/http"
+
+	"9itchi-job-api/models"
+	"9itchi-job-api/models/api"
+	"9itchi-job-api/services"
+
+	"github.com/gin-gonic/gin"
+)
+
+// ListJobs: GET /jobs (user) search with keyword/location/contract/date filters.
+func ListJobs(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.ListJobs(c.Request.Context(), c.GetString("user_id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+// RecommendedJobs: GET /jobs/recommended (user) AI-matched offers for the profile.
+func RecommendedJobs(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.RecommendedJobs(c.Request.Context(), c.GetString("user_id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+// GetJob: GET /jobs/:id (user) job detail.
+func GetJob(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.GetJob(c.Request.Context(), c.GetString("user_id"), c.Param("id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+// IngestJobs: POST /internal/jobs/ingest (internal) bulk upsert from scrapers with dedup.
+func IngestJobs(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var req api.IngestJobsRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			models.FormatError(c, &models.ApiError{Code: http.StatusBadRequest, Error: err})
+			return
+		}
+		result, apiErr := svc.IngestJobs(c.Request.Context(), req)
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+// CleanupExpired: DELETE /internal/jobs/expired (internal) remove expired offers.
+func CleanupExpired(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.CleanupExpired(c.Request.Context())
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
