@@ -13,7 +13,12 @@ import (
 // ListJobs: GET /jobs (user) search with keyword/location/contract/date filters.
 func ListJobs(svc services.JobService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		result, apiErr := svc.ListJobs(c.Request.Context(), c.GetString("user_id"))
+		var q api.ListJobsQuery
+		if err := c.ShouldBindQuery(&q); err != nil {
+			models.FormatError(c, &models.ApiError{Code: http.StatusBadRequest, Error: err})
+			return
+		}
+		result, apiErr := svc.ListJobs(c.Request.Context(), c.GetString("user_id"), q)
 		if apiErr != nil {
 			models.FormatError(c, apiErr)
 			return
@@ -66,7 +71,12 @@ func IngestJobs(svc services.JobService) gin.HandlerFunc {
 // CleanupExpired: DELETE /internal/jobs/expired (internal) remove expired offers.
 func CleanupExpired(svc services.JobService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		result, apiErr := svc.CleanupExpired(c.Request.Context())
+		var q api.CleanupExpiredQuery
+		if err := c.ShouldBindQuery(&q); err != nil {
+			models.FormatError(c, &models.ApiError{Code: http.StatusBadRequest, Error: err})
+			return
+		}
+		result, apiErr := svc.CleanupExpired(c.Request.Context(), q.OlderThanDays)
 		if apiErr != nil {
 			models.FormatError(c, apiErr)
 			return

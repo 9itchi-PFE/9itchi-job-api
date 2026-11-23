@@ -1,0 +1,166 @@
+//go:build integration
+
+package repositories
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"9itchi-job-api/models/db"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func job(title, company, location, contract, desc string, posted time.Time) *db.Job {
+	return &db.Job{
+		Title: title, Company: company, Location: location, ContractType: contract,
+		SourceURL: "https://x.io/" + title, Source: "test", Description: desc, PostedAt: posted,
+		Hash: strings.ToLower(title + "|" + company + "|" + location),
+	}
+}
+
+func TestUpsertDedup(t *testing.T) {
+	repo := NewJobRepository(newTestStore(t))
+	ctx := context.Background()
+	t0 := time.Now().Add(-48 * time.Hour).UTC()
+
+	ins, upd, err := repo.Upsert(ctx, job("Go Dev", "Acme", "Paris", "full_time", "old", t0))
+	require.NoError(t, err)
+	assert.True(t, ins)
+	assert.False(t, upd)
+
+	// older duplicate: untouched
+	ins, upd, err = repo.Upsert(ctx, job("Go Dev", "Acme", "Paris", "full_time", "older", t0.Add(-time.Hour)))
+	require.NoError(t, err)
+	assert.False(t, ins)
+	assert.False(t, upd)
+
+	// newer duplicate: refreshed
+	ins, upd, err = repo.Upsert(ctx, job("Go Dev", "Acme", "Paris", "full_time", "new", t0.Add(time.Hour)))
+	require.NoError(t, err)
+	assert.False(t, ins)
+	assert.True(t, upd)
+
+	rows, total, err := repo.Search(ctx, db.JobFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, 1, total)
+	assert.Equal(t, "new", rows[0].Snippet)
+	assert.WithinDuration(t, t0.Add(time.Hour), rows[0].PostedAt, time.Second)
+}
+
+func TestContractTypeCheck(t *testing.T) {
+	repo := NewJobRepository(newTestStore(t))
+	_, _, err := repo.Upsert(context.Background(), job("T", "C", "L", "bogus", "", time.Now()))
+	assert.Error(t, err)
+}
+
+func TestSearchFiltersAndSnippet(t *testing.T) {
+	repo := NewJobRepository(newTestStore(t))
+	ctx := context.Background()
+	now := time.Now().UTC()
+	long := strings.Repeat("x", 1000)
+	for _, j := range []*db.Job{
+		job("Backend Go", "Acme", "Paris, France", "full_time", long, now),
+		job("Stage Data", "Beta", "Lyon", "internship", "python pandas", now.Add(-72*time.Hour)),
+		job("Ops", "Gamma", "100%_Remote", "contract", "kubernetes", now.Add(-24*time.Hour)),
+	} {
+		_, _, err := repo.Upsert(ctx, j)
+		require.NoError(t, err)
+	}
+
+	rows, total, err := repo.Search(ctx, db.JobFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	assert.Equal(t, "Backend Go", rows[0].Title)
+	assert.Len(t, rows[0].Snippet, 300)
+
+	rows, _, err = repo.Search(ctx, db.JobFilter{Location: "paris", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+
+	// wildcard chars are literal
+	rows, _, err = repo.Search(ctx, db.JobFilter{Location: "%", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "Ops", rows[0].Title)
+
+	rows, _, err = repo.Search(ctx, db.JobFilter{ContractType: "internship", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+
+	after := now.Add(-36 * time.Hour)
+	_, total, err = repo.Search(ctx, db.JobFilter{PostedAfter: &after, Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+
+	rows, total, err = repo.Search(ctx, db.JobFilter{Limit: 1, Offset: 1})
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "Ops", rows[0].Title)
+}
+
+func TestSearchFTSRanking(t *testing.T) {
+	repo := NewJobRepository(newTestStore(t))
+	ctx := context.Background()
+	now := time.Now().UTC()
+	// newest has the term only in the description; oldest has it in the title.
+	for _, j := range []*db.Job{
+		job("Developer", "Acme", "Paris", "other", "we use golang daily", now),
+		job("Golang Engineer", "Beta", "Paris", "other", "backend", now.Add(-48*time.Hour)),
+		job("Cook", "Gamma", "Paris", "other", "kitchen", now.Add(-24*time.Hour)),
+	} {
+		_, _, err := repo.Upsert(ctx, j)
+		require.NoError(t, err)
+	}
+
+	rows, total, err := repo.Search(ctx, db.JobFilter{Query: "golang", Relevance: true, Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, 2, total)
+	assert.Equal(t, "Golang Engineer", rows[0].Title)
+
+	rows, _, err = repo.Search(ctx, db.JobFilter{Query: "golang", Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, "Developer", rows[0].Title)
+
+	// websearch syntax: exclusion
+	rows, _, err = repo.Search(ctx, db.JobFilter{Query: "golang -backend", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "Developer", rows[0].Title)
+
+	// company is searchable
+	rows, _, err = repo.Search(ctx, db.JobFilter{Query: "gamma", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+}
+
+func TestGetByIDAndDelete(t *testing.T) {
+	repo := NewJobRepository(newTestStore(t))
+	ctx := context.Background()
+	now := time.Now().UTC()
+	_, _, err := repo.Upsert(ctx, job("Old", "A", "L", "other", strings.Repeat("d", 500), now.AddDate(0, 0, -90)))
+	require.NoError(t, err)
+	_, _, err = repo.Upsert(ctx, job("Fresh", "A", "L", "other", "d", now))
+	require.NoError(t, err)
+
+	rows, _, err := repo.Search(ctx, db.JobFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	j, err := repo.GetByID(ctx, rows[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Fresh", j.Title)
+
+	_, err = repo.GetByID(ctx, "123e4567-e89b-12d3-a456-426614174000")
+	assert.ErrorIs(t, err, ErrNotFound)
+
+	n, err := repo.DeleteOlderThan(ctx, now.AddDate(0, 0, -60))
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+	_, total, err := repo.Search(ctx, db.JobFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+}
