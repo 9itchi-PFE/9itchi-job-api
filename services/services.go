@@ -1,6 +1,7 @@
 package services
 
 import (
+	"9itchi-job-api/core/feeds"
 	"9itchi-job-api/pkg/account"
 	"9itchi-job-api/pkg/ai"
 	"9itchi-job-api/repositories"
@@ -12,6 +13,8 @@ type Services struct {
 	Job         JobService
 	Preferences PreferencesService
 	Book        BookService
+	Collect     CollectService
+	Review      ReviewService
 	Clients     *Clients
 }
 
@@ -22,12 +25,16 @@ type Clients struct {
 }
 
 func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Services {
+	aiClient := ai.New(config.AiAPIURL, config.InternalAPIKey)
+	reader := feeds.NewReader(config.CollectorUserAgent)
 	return &Services{
-		Job:         NewJobService(repos.Job, repos.Prefs, repos.Book),
+		Collect:     NewCollectService(repos.Source, repos.Job, reader, aiClient),
+		Review:      NewReviewService(repos.Job, aiClient),
+		Job:         NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source),
 		Book:        NewBookService(repos.Book, repos.Job, repos.Prefs),
 		Preferences: NewPreferencesService(repos.Prefs, repos.Job),
 		Clients: &Clients{
-			Ai:      ai.New(config.AiAPIURL, config.InternalAPIKey),
+			Ai:      aiClient,
 			Account: account.New(config.AccountAPIURL, config.InternalAPIKey),
 		},
 	}

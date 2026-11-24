@@ -14,8 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// job is a published offer (what students see); tests about the review queue set ReviewStatus themselves.
 func job(title, company, location, contract, desc string, posted time.Time) *db.Job {
-	return &db.Job{
+	return &db.Job{ReviewStatus: db.ReviewPublished,
 		Title: title, Company: company, Location: location, ContractType: contract,
 		SourceURL: "https://x.io/" + title, Source: "test", Description: desc, PostedAt: posted,
 		Hash: strings.ToLower(title + "|" + company + "|" + location),

@@ -23,6 +23,8 @@ type AppConfig struct {
 	// Peer service base URLs.
 	AiAPIURL      string
 	AccountAPIURL string
+	// CollectorUserAgent identifies the collector to the careers sites it reads (robots.txt rules use its first word).
+	CollectorUserAgent string
 }
 
 // LoadConfig loads configuration from environment variables.
@@ -39,6 +41,7 @@ func LoadConfig() AppConfig {
 		RabbitMQURL:            getStringWithDefault("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/"),
 		AiAPIURL:               getStringWithDefault("AI_API_URL", "http://9itchi-ai-api:8083"),
 		AccountAPIURL:          getStringWithDefault("ACCOUNT_API_URL", "http://9itchi-account-api:8081"),
+		CollectorUserAgent:     getStringWithDefault("COLLECTOR_USER_AGENT", "9itchiBot/1.0 (+https://9itchi.tn/bot)"),
 	}
 }
 

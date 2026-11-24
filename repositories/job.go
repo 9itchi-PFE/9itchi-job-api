@@ -23,7 +23,19 @@ type JobRepository interface {
 	// Unsave forgets a saved offer (idempotent).
 	Unsave(ctx context.Context, userID, jobID string) error
 	IsSaved(ctx context.Context, userID, jobID string) (bool, error)
+	// SetReview publishes or hides an offer (or puts it back to pending); false when the offer does not exist.
+	SetReview(ctx context.Context, id, status, by string) (bool, error)
+	// Edit replaces the editable fields of an offer (admin « Modifier »).
+	Edit(ctx context.Context, j *db.Job) error
+	// KnownURLs returns which of urls are already the source_url of an offer (a collection skips them).
+	KnownURLs(ctx context.Context, urls []string) (map[string]bool, error)
+	// KnownCompanies returns which of names (lower-cased) is a source company or a PFE book company.
+	KnownCompanies(ctx context.Context, names []string) (map[string]bool, error)
+	// Stats are the figures of the « Collectes » screen, since a time and on day today.
+	Stats(ctx context.Context, since, today time.Time) (*db.CollectStats, error)
 	GetByID(ctx context.Context, id string) (*db.Job, error)
+	// GetByHash returns the offer with this dedup hash (title, company, location).
+	GetByHash(ctx context.Context, hash string) (*db.Job, error)
 	// Upsert inserts a job or, on hash conflict, refreshes posted_at/description only if the new posted_at is newer.
 	// Both flags false means a duplicate that was not newer.
 	Upsert(ctx context.Context, j *db.Job) (inserted, updated bool, err error)
@@ -41,11 +53,11 @@ func NewJobRepository(store *Store) JobRepository {
 
 const summaryColumns = `id, title, company, location, contract_type, source_url, source, left(description, 300) AS snippet, posted_at,
   stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email IS NOT NULL AS easy_apply,
-  ref, pdf_page, places, topic`
+  ref, pdf_page, places, topic, review_status, origin, created_at`
 
 const jobColumns = `id, title, company, location, contract_type, source_url, source, description, posted_at, hash,
   stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, ref, pdf_page, places, topic, apply_email,
-  created_at, updated_at`
+  review_status, origin, source_id, reviewed_at, created_at, updated_at`
 
 // likeEscaper escapes ILIKE wildcards in user input.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -133,6 +145,16 @@ func filterJobs(q *query, f db.JobFilter) string {
 	}
 	if f.OpenOn != nil {
 		q.conds = append(q.conds, "(closes_on IS NULL OR closes_on >= "+q.arg(*f.OpenOn)+"::date)")
+	}
+	switch f.Review {
+	case "":
+		q.conds = append(q.conds, "review_status = 'published'")
+	case db.ReviewAny:
+	default:
+		q.conds = append(q.conds, "review_status = "+q.arg(f.Review))
+	}
+	if f.ClosedBefore != nil {
+		q.conds = append(q.conds, "closes_on < "+q.arg(*f.ClosedBefore)+"::date")
 	}
 	if f.SavedOnly && f.UserID != "" {
 		q.conds = append(q.conds, "EXISTS (SELECT 1 FROM saved_jobs s WHERE s.job_id = jobs.id AND s.user_id = "+q.arg(f.UserID)+")")
@@ -246,14 +268,26 @@ func (r *jobRepository) GetByID(ctx context.Context, id string) (*db.Job, error)
 	return j, MapError(err)
 }
 
+func (r *jobRepository) GetByHash(ctx context.Context, hash string) (*db.Job, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	rows, err := r.store.Conn(ctx).Query(ctx, `SELECT `+jobColumns+` FROM jobs WHERE hash = $1`, hash)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	j, err := pgx.CollectOneRow(rows, pgx.RowToAddrOfStructByName[db.Job])
+	return j, MapError(err)
+}
+
 func (r *jobRepository) Upsert(ctx context.Context, j *db.Job) (bool, bool, error) {
 	ctx, cancel := QueryTimeout(ctx)
 	defer cancel()
 	var inserted bool
 	err := r.store.Conn(ctx).QueryRow(ctx, `
 INSERT INTO jobs (title, company, location, contract_type, source_url, source, description, posted_at, hash,
-  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email, ref, pdf_page, places, topic)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email, ref, pdf_page, places, topic,
+  review_status, origin, source_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
 ON CONFLICT (hash) DO UPDATE SET
   posted_at = EXCLUDED.posted_at,
   description = EXCLUDED.description,
@@ -276,6 +310,7 @@ RETURNING (xmax = 0) AS inserted`,
 		j.Title, j.Company, j.Location, j.ContractType, j.SourceURL, j.Source, j.Description, j.PostedAt, j.Hash,
 		j.StipendTND, j.DurationMonths, j.WorkMode, j.StartsOn, j.ClosesOn, skillsOrEmpty(j.Skills), j.PairOK, j.BookID, j.ApplyEmail,
 		j.Ref, j.PdfPage, j.Places, j.Topic,
+		reviewOrPending(j.ReviewStatus), originOrFeed(j.Origin), j.SourceID,
 	).Scan(&inserted)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -297,10 +332,121 @@ func (r *jobRepository) DeleteOlderThan(ctx context.Context, cutoff time.Time) (
 	return tag.RowsAffected(), nil
 }
 
+// reviewOrPending: a new offer waits for an admin unless the caller says otherwise. An update never changes the review state.
+func reviewOrPending(s string) string {
+	if s == "" {
+		return db.ReviewPending
+	}
+	return s
+}
+
+func originOrFeed(s string) string {
+	if s == "" {
+		return db.OriginFeed
+	}
+	return s
+}
+
 // skillsOrEmpty keeps the NOT NULL skills column satisfied.
 func skillsOrEmpty(s []string) []string {
 	if s == nil {
 		return []string{}
 	}
 	return s
+}
+
+func (r *jobRepository) SetReview(ctx context.Context, id, status, by string) (bool, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	var reviewer any
+	if by != "" {
+		reviewer = by
+	}
+	tag, err := r.store.Conn(ctx).Exec(ctx, `UPDATE jobs SET review_status = $2, reviewed_at = now(), reviewed_by = $3, updated_at = now() WHERE id = $1`,
+		id, status, reviewer)
+	if err != nil {
+		return false, MapError(err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (r *jobRepository) Edit(ctx context.Context, j *db.Job) error {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	tag, err := r.store.Conn(ctx).Exec(ctx, `
+UPDATE jobs SET title = $2, company = $3, location = $4, description = $5, stipend_tnd = $6, duration_months = $7, work_mode = $8,
+  starts_on = $9, closes_on = $10, skills = $11, pair_ok = $12, topic = $13, apply_email = $14, updated_at = now()
+WHERE id = $1`,
+		j.ID, j.Title, j.Company, j.Location, j.Description, j.StipendTND, j.DurationMonths, j.WorkMode,
+		j.StartsOn, j.ClosesOn, skillsOrEmpty(j.Skills), j.PairOK, j.Topic, j.ApplyEmail)
+	if err != nil {
+		return MapError(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *jobRepository) KnownURLs(ctx context.Context, urls []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(urls) == 0 {
+		return out, nil
+	}
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	rows, err := r.store.Conn(ctx).Query(ctx, `SELECT DISTINCT source_url FROM jobs WHERE source_url = ANY($1::text[])`, urls)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, MapError(err)
+	}
+	for _, u := range found {
+		out[u] = true
+	}
+	return out, nil
+}
+
+func (r *jobRepository) KnownCompanies(ctx context.Context, names []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(names) == 0 {
+		return out, nil
+	}
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	rows, err := r.store.Conn(ctx).Query(ctx, `
+SELECT lower(company) FROM job_sources WHERE lower(company) = ANY($1::text[])
+UNION SELECT lower(company) FROM pfe_books WHERE lower(company) = ANY($1::text[])`, names)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, MapError(err)
+	}
+	for _, n := range found {
+		out[n] = true
+	}
+	return out, nil
+}
+
+func (r *jobRepository) Stats(ctx context.Context, since, today time.Time) (*db.CollectStats, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	var s db.CollectStats
+	err := r.store.Conn(ctx).QueryRow(ctx, `
+SELECT
+  count(*) FILTER (WHERE review_status = 'published' AND (closes_on IS NULL OR closes_on >= $2::date))::int,
+  count(*) FILTER (WHERE review_status = 'published' AND (closes_on IS NULL OR closes_on >= $2::date) AND book_id IS NOT NULL)::int,
+  count(*) FILTER (WHERE created_at >= $1)::int,
+  (SELECT coalesce(sum(duplicates), 0) FROM collect_runs WHERE started_at >= $1)::int,
+  (SELECT coalesce(sum(removed), 0) FROM collect_runs WHERE kind = 'cleanup' AND started_at >= $1)::int,
+  count(*) FILTER (WHERE review_status = 'pending')::int
+FROM jobs`, since, today).Scan(&s.Online, &s.OnlineFromBook, &s.New24h, &s.Duplicates24h, &s.Expired, &s.Pending)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	return &s, nil
 }
