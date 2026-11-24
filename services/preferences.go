@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -59,14 +60,23 @@ func normalize(p api.Preferences) (api.Preferences, *models.ApiError) {
 	if slices.Contains(p.Places, api.PlaceAnywhere) {
 		p.Places = []string{api.PlaceAnywhere}
 	}
+	p.WorkModes = uniqueSorted(p.WorkModes)
+	p.Durations = uniqueSorted(p.Durations)
 	return p, nil
+}
+
+// uniqueSorted drops duplicates so the same choice is never stored twice.
+func uniqueSorted[T cmp.Ordered](in []T) []T {
+	out := slices.Clone(in)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // unanswered counts the questions with no answer (screen 1.3: « 2 questions restantes »).
 func unanswered(p api.Preferences) int {
 	n := 0
-	for _, empty := range []bool{len(p.Topics) == 0, len(p.Skills) == 0, len(p.Places) == 0, p.WorkMode == nil, p.StartMonth == nil,
-		p.DurationMonths == nil, p.PaidOnly == nil, p.Team == nil} {
+	for _, empty := range []bool{len(p.Topics) == 0, len(p.Skills) == 0, len(p.Places) == 0, len(p.WorkModes) == 0, p.StartMonth == nil,
+		len(p.Durations) == 0} {
 		if empty {
 			n++
 		}
@@ -87,9 +97,17 @@ func startMonth(s *string) (*time.Time, *models.ApiError) {
 
 func toAPI(p *db.Preferences) api.PreferencesResponse {
 	out := api.PreferencesResponse{Preferences: api.Preferences{
-		Topics: p.Topics, Skills: p.Skills, Places: p.Places, WorkMode: p.WorkMode,
-		DurationMonths: p.DurationMonths, PaidOnly: p.PaidOnly, Team: p.Team,
+		Topics: p.Topics, Skills: p.Skills, Places: p.Places, WorkModes: p.WorkModes,
 	}}
+	for _, d := range p.Durations {
+		out.Durations = append(out.Durations, int(d))
+	}
+	if out.WorkModes == nil {
+		out.WorkModes = []string{}
+	}
+	if out.Durations == nil {
+		out.Durations = []int{}
+	}
 	if p.StartMonth != nil {
 		m := p.StartMonth.Format("2006-01")
 		out.StartMonth = &m
@@ -115,7 +133,7 @@ func (s *preferencesService) Get(ctx context.Context, userID string) (*api.Prefe
 	}
 	p, err := s.repo.Get(ctx, userID)
 	if errors.Is(err, repositories.ErrNotFound) {
-		empty := api.Preferences{Topics: []string{}, Skills: []string{}, Places: []string{}}
+		empty := api.Preferences{Topics: []string{}, Skills: []string{}, Places: []string{}, WorkModes: []string{}, Durations: []int{}}
 		return &api.PreferencesResponse{Preferences: empty, Unanswered: unanswered(empty)}, nil
 	}
 	if err != nil {
@@ -137,9 +155,13 @@ func (s *preferencesService) Save(ctx context.Context, userID string, in api.Pre
 	if apiErr != nil {
 		return nil, apiErr
 	}
+	durations := make([]int16, len(p.Durations))
+	for i, d := range p.Durations {
+		durations[i] = int16(d)
+	}
 	saved, err := s.repo.Save(ctx, &db.Preferences{
-		UserID: userID, Topics: p.Topics, Skills: p.Skills, Places: p.Places, WorkMode: p.WorkMode,
-		StartMonth: start, DurationMonths: p.DurationMonths, PaidOnly: p.PaidOnly, Team: p.Team,
+		UserID: userID, Topics: p.Topics, Skills: p.Skills, Places: p.Places, WorkModes: p.WorkModes,
+		StartMonth: start, Durations: durations,
 	})
 	if err != nil {
 		return nil, internalError("preferences save", err)
@@ -163,18 +185,8 @@ func Filter(p api.Preferences, start *time.Time, today time.Time) db.JobFilter {
 	if slices.Contains(p.Places, api.PlaceAnywhere) {
 		f.Places, f.AnyRemote = nil, false
 	}
-	if p.WorkMode != nil {
-		f.WorkMode = *p.WorkMode
-	}
-	if p.DurationMonths != nil {
-		f.Duration = *p.DurationMonths
-	}
-	if p.PaidOnly != nil && *p.PaidOnly {
-		f.Paid = true
-	}
-	if p.Team != nil && *p.Team == "pair" {
-		f.PairOK = true
-	}
+	f.WorkModes = p.WorkModes
+	f.Durations = p.Durations
 	return f
 }
 

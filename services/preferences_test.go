@@ -31,7 +31,7 @@ func TestGetPreferencesWhenNoneSaved(t *testing.T) {
 	repo.GetFn = func(context.Context, string) (*db.Preferences, error) { return nil, repositories.ErrNotFound }
 	res, apiErr := svc.Get(context.Background(), uid)
 	require.Nil(t, apiErr)
-	assert.Equal(t, 8, res.Unanswered)
+	assert.Equal(t, 6, res.Unanswered)
 	assert.Equal(t, []string{}, res.Skills)
 	assert.Nil(t, res.UpdatedAt)
 
@@ -48,15 +48,18 @@ func TestSavePreferencesCleansAndCounts(t *testing.T) {
 	svc, repo, _ := newPrefs()
 	res, apiErr := svc.Save(context.Background(), uid, api.Preferences{
 		Topics: []string{"web", "embedded", "web"}, Skills: []string{" C++ ", "c++", "React", ""},
-		Places: []string{"Sfax", "anywhere"}, WorkMode: ptr("hybrid"), StartMonth: ptr("2027-02"), DurationMonths: ptr(6),
+		Places: []string{"Sfax", "anywhere"}, WorkModes: []string{"remote", "hybrid", "remote"}, StartMonth: ptr("2027-02"), Durations: []int{6, 3, 6},
 	})
 	require.Nil(t, apiErr)
 	assert.Equal(t, []string{"web", "embedded"}, repo.Saved.Topics)
 	assert.Equal(t, []string{"C++", "React"}, repo.Saved.Skills)
 	assert.Equal(t, []string{"anywhere"}, repo.Saved.Places, "anywhere replaces the cities")
+	assert.Equal(t, []string{"hybrid", "remote"}, repo.Saved.WorkModes, "several modes, no duplicates")
+	assert.Equal(t, []int16{3, 6}, repo.Saved.Durations, "several durations, no duplicates")
+	assert.Equal(t, []int{3, 6}, res.Durations)
 	assert.Equal(t, time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC), *repo.Saved.StartMonth)
 	assert.Equal(t, "2027-02", *res.StartMonth)
-	assert.Equal(t, 2, res.Unanswered, "paid and team are left")
+	assert.Equal(t, 0, res.Unanswered, "all six questions are known except none")
 
 	_, apiErr = svc.Save(context.Background(), uid, api.Preferences{Topics: []string{"gardening"}})
 	require.NotNil(t, apiErr)
@@ -71,8 +74,8 @@ func TestSavePreferencesCleansAndCounts(t *testing.T) {
 func TestPreviewBuildsTheFilter(t *testing.T) {
 	svc, _, jobs := newPrefs()
 	res, apiErr := svc.Preview(context.Background(), api.Preferences{
-		Skills: []string{"C++"}, Places: []string{"Sfax", "remote"}, WorkMode: ptr("hybrid"), StartMonth: ptr("2027-02"),
-		DurationMonths: ptr(6), PaidOnly: ptr(true), Team: ptr("pair"),
+		Skills: []string{"C++"}, Places: []string{"Sfax", "remote"}, WorkModes: []string{"hybrid", "remote"}, StartMonth: ptr("2027-02"),
+		Durations: []int{6, 4},
 	})
 	require.Nil(t, apiErr)
 	assert.Equal(t, 43, res.Count)
@@ -81,18 +84,16 @@ func TestPreviewBuildsTheFilter(t *testing.T) {
 	assert.Equal(t, []string{"C++"}, f.Skills)
 	assert.Equal(t, []string{"Sfax"}, f.Places)
 	assert.True(t, f.AnyRemote)
-	assert.Equal(t, "hybrid", f.WorkMode)
-	assert.Equal(t, 6, f.Duration)
-	assert.True(t, f.Paid)
-	assert.True(t, f.PairOK)
+	assert.Equal(t, []string{"hybrid", "remote"}, f.WorkModes)
+	assert.Equal(t, []int{4, 6}, f.Durations)
 	require.NotNil(t, f.OpenOn, "closed offers are left out")
 	assert.Equal(t, time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC), *f.StartMonth)
 
-	_, _ = svc.Preview(context.Background(), api.Preferences{Places: []string{"anywhere", "Sfax"}, PaidOnly: ptr(false), Team: ptr("both")})
+	_, _ = svc.Preview(context.Background(), api.Preferences{Places: []string{"anywhere", "Sfax"}})
 	assert.Empty(t, jobs.Filter.Places)
 	assert.False(t, jobs.Filter.AnyRemote)
-	assert.False(t, jobs.Filter.Paid)
-	assert.False(t, jobs.Filter.PairOK)
+	assert.Empty(t, jobs.Filter.WorkModes)
+	assert.Empty(t, jobs.Filter.Durations)
 
 	jobs.SearchFn = func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) {
 		return nil, 0, errors.New("db down")

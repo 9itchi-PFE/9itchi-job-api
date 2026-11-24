@@ -23,10 +23,10 @@ var day = time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 
 func empty(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) { return nil, 0, nil }
 
-// withPrefs is a preferences repository of a student who wants paid embedded work in Sfax.
+// withPrefs is a preferences repository of a student who wants hybrid or remote embedded work in Sfax.
 func withPrefs() *mocks.PreferencesRepository {
 	return &mocks.PreferencesRepository{GetFn: func(context.Context, string) (*db.Preferences, error) {
-		return &db.Preferences{UserID: userID, Topics: []string{"embedded"}, Skills: []string{"C++"}, Places: []string{"Sfax"}, PaidOnly: ptr(true)}, nil
+		return &db.Preferences{UserID: userID, Topics: []string{"embedded"}, Skills: []string{"C++"}, Places: []string{"Sfax"}, WorkModes: []string{"hybrid", "remote"}}, nil
 	}}
 }
 
@@ -41,8 +41,8 @@ func TestListJobsTabs(t *testing.T) {
 		assert.Equal(t, []string{"embedded"}, f.Topics)
 		assert.Equal(t, []string{"C++"}, f.Skills)
 		assert.Equal(t, []string{"Sfax"}, f.Places)
-		assert.True(t, f.Paid)
-		assert.True(t, f.PairOK)
+		assert.Equal(t, []string{"hybrid", "remote"}, f.WorkModes)
+		assert.True(t, f.PairOK, "the explicit filter")
 		assert.Equal(t, "linux", f.Query)
 		assert.Equal(t, 20, f.Limit)
 		assert.Equal(t, day, *f.OpenOn)
@@ -98,7 +98,7 @@ func TestCounts(t *testing.T) {
 			return nil, 1, nil
 		case f.PostedAfter != nil:
 			return nil, 6, nil
-		case f.Paid:
+		case len(f.WorkModes) > 0:
 			return nil, 38, nil
 		}
 		return nil, 214, nil

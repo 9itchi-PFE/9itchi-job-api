@@ -128,8 +128,14 @@ func filterJobs(q *query, f db.JobFilter) string {
 	if f.WorkMode != "" {
 		q.conds = append(q.conds, "(work_mode IS NULL OR work_mode = "+q.arg(f.WorkMode)+")")
 	}
+	if len(f.WorkModes) > 0 {
+		q.conds = append(q.conds, "(work_mode IS NULL OR work_mode = ANY("+q.arg(f.WorkModes)+"::text[]))")
+	}
 	if f.Duration > 0 {
 		q.conds = append(q.conds, "(duration_months IS NULL OR duration_months = "+q.arg(f.Duration)+")")
+	}
+	if len(f.Durations) > 0 {
+		q.conds = append(q.conds, "(duration_months IS NULL OR duration_months = ANY("+q.arg(f.Durations)+"::int[]))")
 	}
 	if f.StartMonth != nil {
 		q.conds = append(q.conds, "(starts_on IS NULL OR date_trunc('month', starts_on) = "+q.arg(*f.StartMonth)+"::date)")

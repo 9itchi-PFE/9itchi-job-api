@@ -22,7 +22,7 @@ func NewPreferencesRepository(store *Store) PreferencesRepository {
 	return &preferencesRepository{store: store}
 }
 
-const preferencesColumns = `user_id, topics, skills, places, work_mode, start_month, duration_months, paid_only, team, updated_at`
+const preferencesColumns = `user_id, topics, skills, places, work_modes, start_month, durations, updated_at`
 
 func (r *preferencesRepository) Get(ctx context.Context, userID string) (*db.Preferences, error) {
 	ctx, cancel := QueryTimeout(ctx)
@@ -39,13 +39,12 @@ func (r *preferencesRepository) Save(ctx context.Context, p *db.Preferences) (*d
 	ctx, cancel := QueryTimeout(ctx)
 	defer cancel()
 	rows, err := r.store.Conn(ctx).Query(ctx, `INSERT INTO job_preferences
-  (user_id, topics, skills, places, work_mode, start_month, duration_months, paid_only, team)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+  (user_id, topics, skills, places, work_modes, start_month, durations)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id) DO UPDATE SET topics = EXCLUDED.topics, skills = EXCLUDED.skills, places = EXCLUDED.places,
-  work_mode = EXCLUDED.work_mode, start_month = EXCLUDED.start_month, duration_months = EXCLUDED.duration_months,
-  paid_only = EXCLUDED.paid_only, team = EXCLUDED.team, updated_at = now()
+  work_modes = EXCLUDED.work_modes, start_month = EXCLUDED.start_month, durations = EXCLUDED.durations, updated_at = now()
 RETURNING `+preferencesColumns,
-		p.UserID, p.Topics, p.Skills, p.Places, p.WorkMode, p.StartMonth, p.DurationMonths, p.PaidOnly, p.Team)
+		p.UserID, p.Topics, p.Skills, p.Places, p.WorkModes, p.StartMonth, p.Durations)
 	if err != nil {
 		return nil, MapError(err)
 	}

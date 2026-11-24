@@ -21,24 +21,26 @@ func TestPreferencesSaveAndGet(t *testing.T) {
 	_, err := repo.Get(ctx, u)
 	assert.ErrorIs(t, err, ErrNotFound)
 
-	mode, start, months := "hybrid", time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC), 6
+	start := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
 	p, err := repo.Save(ctx, &db.Preferences{UserID: u, Topics: []string{"web"}, Skills: []string{"C++"}, Places: []string{"Sfax"},
-		WorkMode: &mode, StartMonth: &start, DurationMonths: &months})
+		WorkModes: []string{"hybrid", "remote"}, StartMonth: &start, Durations: []int16{3, 6}})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"C++"}, p.Skills)
-	assert.Nil(t, p.PaidOnly)
+	assert.Equal(t, []string{"hybrid", "remote"}, p.WorkModes)
+	assert.Equal(t, []int16{3, 6}, p.Durations)
 
-	yes := true
-	p, err = repo.Save(ctx, &db.Preferences{UserID: u, Topics: []string{}, Skills: []string{}, Places: []string{}, PaidOnly: &yes})
+	p, err = repo.Save(ctx, &db.Preferences{UserID: u, Topics: []string{}, Skills: []string{}, Places: []string{}, WorkModes: []string{}, Durations: []int16{}})
 	require.NoError(t, err)
 	assert.Empty(t, p.Skills, "a save replaces every answer")
 	got, err := repo.Get(ctx, u)
 	require.NoError(t, err)
-	assert.True(t, *got.PaidOnly)
+	assert.Empty(t, got.WorkModes)
 
 	bad := time.Date(2027, 2, 15, 0, 0, 0, 0, time.UTC)
-	_, err = repo.Save(ctx, &db.Preferences{UserID: u, Topics: []string{}, Skills: []string{}, Places: []string{}, StartMonth: &bad})
+	_, err = repo.Save(ctx, &db.Preferences{UserID: u, Topics: []string{}, Skills: []string{}, Places: []string{}, WorkModes: []string{}, Durations: []int16{}, StartMonth: &bad})
 	assert.Error(t, err, "start_month is the first of a month")
+	_, err = repo.Save(ctx, &db.Preferences{UserID: u, Topics: []string{}, Skills: []string{}, Places: []string{}, WorkModes: []string{"moon"}, Durations: []int16{}})
+	assert.Error(t, err, "work modes are checked")
 }
 
 func TestSearchMatchFilters(t *testing.T) {
@@ -76,7 +78,9 @@ func TestSearchMatchFilters(t *testing.T) {
 	assert.Equal(t, 2, count(db.JobFilter{Places: []string{"sfax"}}))
 	assert.Equal(t, 3, count(db.JobFilter{Places: []string{"Sfax"}, AnyRemote: true}))
 	assert.Equal(t, 2, count(db.JobFilter{WorkMode: "hybrid"}), "hybrid, or not said")
+	assert.Equal(t, 3, count(db.JobFilter{WorkModes: []string{"hybrid", "remote"}}), "hybrid or remote, or not said")
 	assert.Equal(t, 3, count(db.JobFilter{Duration: 6}), "six months, or not said")
+	assert.Equal(t, 4, count(db.JobFilter{Durations: []int{4, 6}}), "four or six months, or not said")
 	start := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
 	assert.Equal(t, 3, count(db.JobFilter{StartMonth: &start}), "starting in February, or not said")
 	assert.Equal(t, 1, count(db.JobFilter{Places: []string{"%"}, AnyRemote: true}), "wildcards are escaped")

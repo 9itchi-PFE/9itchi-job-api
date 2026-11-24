@@ -101,7 +101,9 @@ type JobFilter struct {
 	Places     []string   // location contains one of them
 	AnyRemote  bool       // with Places: remote offers pass too
 	WorkMode   string     // on_site|hybrid|remote
+	WorkModes  []string   // any of these (student preferences)
 	Duration   int        // months
+	Durations  []int      // any of these (student preferences)
 	StartMonth *time.Time // first day of the month the internship starts
 	Topics     []string   // offers on one of these topics, or with no topic
 	BookID     string     // offers of one PFE book

@@ -12,16 +12,15 @@ const (
 )
 
 // Preferences is the body of PUT /preferences and POST /preferences/preview, and the answer of GET /preferences.
-// A null field is a question not answered yet.
+// An empty list or a null field is a question not answered yet.
 type Preferences struct {
-	Topics         []string `json:"topics" binding:"max=10,dive,max=60"`
-	Skills         []string `json:"skills" binding:"max=30,dive,max=50"`
-	Places         []string `json:"places" binding:"max=10,dive,max=60"`
-	WorkMode       *string  `json:"work_mode" binding:"omitempty,oneof=on_site hybrid remote"`
-	StartMonth     *string  `json:"start_month" binding:"omitempty,datetime=2006-01"`
-	DurationMonths *int     `json:"duration_months" binding:"omitempty,min=1,max=12"`
-	PaidOnly       *bool    `json:"paid_only"`
-	Team           *string  `json:"team" binding:"omitempty,oneof=solo pair both"`
+	Topics     []string `json:"topics" binding:"max=10,dive,max=60"`
+	Skills     []string `json:"skills" binding:"max=30,dive,max=50"`
+	Places     []string `json:"places" binding:"max=10,dive,max=60"`
+	WorkModes  []string `json:"work_modes" binding:"max=3,dive,oneof=on_site hybrid remote"`
+	StartMonth *string  `json:"start_month" binding:"omitempty,datetime=2006-01"`
+	// Durations are internship lengths in months (1 to 12); an offer passes when it matches any of them.
+	Durations []int `json:"durations" binding:"max=12,dive,min=1,max=12"`
 }
 
 // PreferencesResponse adds what the server knows: when it was saved and how many questions are left.

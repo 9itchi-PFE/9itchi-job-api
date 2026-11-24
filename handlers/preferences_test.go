@@ -55,12 +55,12 @@ func TestPreferencesHandlers(t *testing.T) {
 	assert.Equal(t, "u1", m.user)
 	assert.Contains(t, w.Body.String(), `"unanswered":8`)
 
-	w = prefsCall(SavePreferences(m), http.MethodPut, `{"topics":["web"],"work_mode":"hybrid","start_month":"2027-02","duration_months":6,"paid_only":false,"team":"pair"}`)
+	w = prefsCall(SavePreferences(m), http.MethodPut, `{"topics":["web"],"work_modes":["hybrid","remote"],"start_month":"2027-02","durations":[3,6]}`)
 	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, "hybrid", *m.saved.WorkMode)
-	assert.False(t, *m.saved.PaidOnly)
+	assert.Equal(t, []string{"hybrid", "remote"}, m.saved.WorkModes)
+	assert.Equal(t, []int{3, 6}, m.saved.Durations)
 
-	for _, bad := range []string{`{bad`, `{"work_mode":"moon"}`, `{"start_month":"02/2027"}`, `{"duration_months":13}`, `{"team":"trio"}`,
+	for _, bad := range []string{`{bad`, `{"work_modes":["moon"]}`, `{"start_month":"02/2027"}`, `{"durations":[13]}`, `{"durations":[0]}`,
 		`{"skills":["` + strings.Repeat("x", 51) + `"]}`} {
 		assert.Equal(t, http.StatusBadRequest, prefsCall(SavePreferences(m), http.MethodPut, bad).Code, bad)
 		assert.Equal(t, http.StatusBadRequest, prefsCall(PreviewPreferences(m), http.MethodPost, bad).Code, bad)
