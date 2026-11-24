@@ -162,6 +162,9 @@ func filterJobs(q *query, f db.JobFilter) string {
 	if f.ClosedBefore != nil {
 		q.conds = append(q.conds, "closes_on < "+q.arg(*f.ClosedBefore)+"::date")
 	}
+	if f.VisibleSince != nil {
+		q.conds = append(q.conds, "COALESCE(reviewed_at, created_at) >= "+q.arg(*f.VisibleSince))
+	}
 	if f.SavedOnly && f.UserID != "" {
 		q.conds = append(q.conds, "EXISTS (SELECT 1 FROM saved_jobs s WHERE s.job_id = jobs.id AND s.user_id = "+q.arg(f.UserID)+")")
 	}

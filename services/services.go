@@ -1,6 +1,7 @@
 package services
 
 import (
+	"9itchi-job-api/core"
 	"9itchi-job-api/core/feeds"
 	"9itchi-job-api/pkg/account"
 	"9itchi-job-api/pkg/ai"
@@ -15,6 +16,7 @@ type Services struct {
 	Book        BookService
 	Collect     CollectService
 	Review      ReviewService
+	Alert       AlertService
 	Clients     *Clients
 }
 
@@ -33,6 +35,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 		Job:         NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source),
 		Book:        NewBookService(repos.Book, repos.Job, repos.Prefs),
 		Preferences: NewPreferencesService(repos.Prefs, repos.Job),
+		Alert:       NewAlertService(repos.Alert, repos.Job, core.NewPublisher(config.RabbitMQURL)),
 		Clients: &Clients{
 			Ai:      aiClient,
 			Account: account.New(config.AccountAPIURL, config.InternalAPIKey),
