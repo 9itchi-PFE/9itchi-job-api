@@ -77,6 +77,31 @@ func (r *jobRepository) Search(ctx context.Context, f db.JobFilter) ([]*db.JobSu
 	if f.PairOK {
 		conds = append(conds, "pair_ok")
 	}
+	if len(f.Skills) > 0 {
+		conds = append(conds, "(cardinality(skills) = 0 OR skills && "+arg(f.Skills)+"::text[])")
+	}
+	if len(f.Places) > 0 {
+		patterns := make([]string, len(f.Places))
+		for i, p := range f.Places {
+			patterns[i] = "%" + likeEscaper.Replace(p) + "%"
+		}
+		place := "location ILIKE ANY(" + arg(patterns) + "::text[])"
+		if f.AnyRemote {
+			place = "(" + place + " OR work_mode = 'remote')"
+		}
+		conds = append(conds, place)
+	} else if f.AnyRemote {
+		conds = append(conds, "work_mode = 'remote'")
+	}
+	if f.WorkMode != "" {
+		conds = append(conds, "(work_mode IS NULL OR work_mode = "+arg(f.WorkMode)+")")
+	}
+	if f.Duration > 0 {
+		conds = append(conds, "(duration_months IS NULL OR duration_months = "+arg(f.Duration)+")")
+	}
+	if f.StartMonth != nil {
+		conds = append(conds, "(starts_on IS NULL OR date_trunc('month', starts_on) = "+arg(*f.StartMonth)+"::date)")
+	}
 	if f.OpenOn != nil {
 		conds = append(conds, "(closes_on IS NULL OR closes_on >= "+arg(*f.OpenOn)+"::date)")
 	}

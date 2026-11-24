@@ -62,6 +62,13 @@ type JobFilter struct {
 	Flexible  bool
 	EasyApply bool
 	PairOK    bool
+	// Match filters come from a student's preferences: an offer passes when it says nothing about the point.
+	Skills     []string   // offers sharing a skill, or listing none
+	Places     []string   // location contains one of them
+	AnyRemote  bool       // with Places: remote offers pass too
+	WorkMode   string     // on_site|hybrid|remote
+	Duration   int        // months
+	StartMonth *time.Time // first day of the month the internship starts
 	// OpenOn hides offers whose closing date is before this day (nil = keep closed offers).
 	OpenOn    *time.Time
 	Relevance bool
