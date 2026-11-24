@@ -28,6 +28,11 @@ type Job struct {
 	PdfPage *int    `db:"pdf_page" json:"pdf_page"`
 	Places  *int    `db:"places" json:"places"`
 	Topic   *string `db:"topic" json:"topic"`
+	// Review: students only see published offers; collected and imported ones start pending.
+	ReviewStatus string     `db:"review_status" json:"review_status"`
+	Origin       string     `db:"origin" json:"origin"`
+	SourceID     *string    `db:"source_id" json:"source_id"`
+	ReviewedAt   *time.Time `db:"reviewed_at" json:"reviewed_at"`
 	// ApplyEmail is where 1-click applications are sent; never exposed in public responses.
 	ApplyEmail *string   `db:"apply_email" json:"-"`
 	CreatedAt  time.Time `db:"created_at" json:"created_at"`
@@ -58,9 +63,26 @@ type JobSummary struct {
 	PdfPage        *int       `db:"pdf_page"`
 	Places         *int       `db:"places"`
 	Topic          *string    `db:"topic"`
+	ReviewStatus   string     `db:"review_status"`
+	Origin         string     `db:"origin"`
+	CreatedAt      time.Time  `db:"created_at"`
 	// Saved is true when JobFilter.UserID saved this offer.
 	Saved bool `db:"saved"`
 }
+
+// Review states and origins of an offer.
+const (
+	ReviewPending   = "pending"
+	ReviewPublished = "published"
+	ReviewHidden    = "hidden"
+	// ReviewAny lists offers in every state (admin).
+	ReviewAny = "any"
+
+	OriginFeed = "feed"
+	OriginSite = "site"
+	OriginLink = "link"
+	OriginBook = "book"
+)
 
 // JobFilter holds validated search criteria for the repository.
 type JobFilter struct {
@@ -86,6 +108,10 @@ type JobFilter struct {
 	ExcludeID  string     // leave this offer out (similar offers)
 	// OpenOn hides offers whose closing date is before this day (nil = keep closed offers).
 	OpenOn *time.Time
+	// Review keeps offers in one review state; "" keeps published ones (what students see), ReviewAny keeps all.
+	Review string
+	// ClosedBefore keeps offers whose closing date is before this day (admin « Date dépassée »).
+	ClosedBefore *time.Time
 	// UserID fills JobSummary.Saved; with SavedOnly, only the offers this user saved are kept.
 	UserID    string
 	SavedOnly bool

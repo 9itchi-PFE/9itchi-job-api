@@ -114,15 +114,21 @@ type JobService interface {
 	CleanupExpired(ctx context.Context, olderThanDays int) (*api.CleanupExpiredResponse, *models.ApiError)
 }
 
+// RunRecorder stores a collection or cleanup run (the « Collectes » figures).
+type RunRecorder interface {
+	Record(ctx context.Context, run db.Run) error
+}
+
 type jobService struct {
 	repo  repositories.JobRepository
 	prefs repositories.PreferencesRepository
 	books repositories.BookRepository
+	runs  RunRecorder
 	now   func() time.Time
 }
 
-func NewJobService(repo repositories.JobRepository, prefs repositories.PreferencesRepository, books repositories.BookRepository) JobService {
-	return &jobService{repo: repo, prefs: prefs, books: books, now: time.Now}
+func NewJobService(repo repositories.JobRepository, prefs repositories.PreferencesRepository, books repositories.BookRepository, runs RunRecorder) JobService {
+	return &jobService{repo: repo, prefs: prefs, books: books, runs: runs, now: time.Now}
 }
 
 // tunis is the platform's time zone, for « nouveaux aujourd'hui ».
@@ -366,6 +372,9 @@ func (s *jobService) GetJob(ctx context.Context, userID string, id string) (*api
 	if err != nil {
 		return nil, internalError("get job", err)
 	}
+	if j.ReviewStatus != "" && j.ReviewStatus != db.ReviewPublished {
+		return nil, notFound("job")
+	}
 	res := mapping.ToJobResponse(j)
 	if res.Saved, err = s.repo.IsSaved(ctx, userID, j.ID); err != nil {
 		return nil, internalError("is saved", err)
@@ -390,6 +399,11 @@ func (s *jobService) GetJob(ctx context.Context, userID string, id string) (*api
 
 // validateIngestItem returns the db row for a valid item or the rejection reason.
 func (s *jobService) validateIngestItem(source string, it api.IngestJobItem) (*db.Job, string) {
+	return buildJob(source, it, s.now())
+}
+
+// buildJob checks one offer and returns its row, or why it is rejected. Dates in the future become now.
+func buildJob(source string, it api.IngestJobItem, now time.Time) (*db.Job, string) {
 	title := strings.TrimSpace(it.Title)
 	company := strings.TrimSpace(it.Company)
 	location := strings.TrimSpace(it.Location)
@@ -412,7 +426,6 @@ func (s *jobService) validateIngestItem(source string, it api.IngestJobItem) (*d
 	if srcURL == "" || len(srcURL) > maxURLLen || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, "source_url must be a valid http(s) URL"
 	}
-	now := s.now()
 	postedAt := now
 	if p := strings.TrimSpace(it.PostedAt); p != "" {
 		t, err := time.Parse(time.RFC3339, p)
@@ -571,6 +584,16 @@ func (s *jobService) IngestJobs(ctx context.Context, req api.IngestJobsRequest) 
 		if job != nil && job.BookID != nil && !books[*job.BookID] {
 			job, reason = nil, "book_id is not a known PFE book"
 		}
+		if job != nil {
+			job.ReviewStatus = db.ReviewPending
+			if req.Publish {
+				job.ReviewStatus = db.ReviewPublished
+			}
+			job.Origin = db.OriginFeed
+			if job.BookID != nil {
+				job.Origin = db.OriginBook
+			}
+		}
 		if job == nil {
 			res.Rejected++
 			res.Errors = append(res.Errors, api.IngestError{Index: i, Reason: reason})
@@ -603,6 +626,11 @@ func (s *jobService) CleanupExpired(ctx context.Context, olderThanDays int) (*ap
 	n, err := s.repo.DeleteOlderThan(ctx, cutoff)
 	if err != nil {
 		return nil, internalError("cleanup expired jobs", err)
+	}
+	if s.runs != nil {
+		if err := s.runs.Record(ctx, db.Run{Kind: "cleanup", Removed: int(n)}); err != nil {
+			utils.Logger.Logger.Warnw("record cleanup run", "error", err)
+		}
 	}
 	return &api.CleanupExpiredResponse{Deleted: n}, nil
 }

@@ -17,6 +17,13 @@ type JobRepository struct {
 	SaveFn            func(ctx context.Context, userID, jobID string) (bool, error)
 	UnsaveFn          func(ctx context.Context, userID, jobID string) error
 	IsSavedFn         func(ctx context.Context, userID, jobID string) (bool, error)
+	GetByHashFn       func(ctx context.Context, hash string) (*db.Job, error)
+	SetReviewFn       func(ctx context.Context, id, status, by string) (bool, error)
+	EditFn            func(ctx context.Context, j *db.Job) error
+	KnownURLsFn       func(ctx context.Context, urls []string) (map[string]bool, error)
+	KnownCompaniesFn  func(ctx context.Context, names []string) (map[string]bool, error)
+	StatsFn           func(ctx context.Context, since, today time.Time) (*db.CollectStats, error)
+	Edited            *db.Job
 
 	Upserted []*db.Job
 	// Filter is the last filter searched; Filters keeps them all.
@@ -63,4 +70,35 @@ func (m *JobRepository) Upsert(ctx context.Context, j *db.Job) (bool, bool, erro
 func (m *JobRepository) DeleteOlderThan(ctx context.Context, cutoff time.Time) (int64, error) {
 	m.Cutoff = cutoff
 	return m.DeleteOlderThanFn(ctx, cutoff)
+}
+
+func (m *JobRepository) GetByHash(ctx context.Context, hash string) (*db.Job, error) {
+	return m.GetByHashFn(ctx, hash)
+}
+
+func (m *JobRepository) SetReview(ctx context.Context, id, status, by string) (bool, error) {
+	return m.SetReviewFn(ctx, id, status, by)
+}
+
+func (m *JobRepository) Edit(ctx context.Context, j *db.Job) error {
+	m.Edited = j
+	return m.EditFn(ctx, j)
+}
+
+func (m *JobRepository) KnownURLs(ctx context.Context, urls []string) (map[string]bool, error) {
+	if m.KnownURLsFn == nil {
+		return map[string]bool{}, nil
+	}
+	return m.KnownURLsFn(ctx, urls)
+}
+
+func (m *JobRepository) KnownCompanies(ctx context.Context, names []string) (map[string]bool, error) {
+	if m.KnownCompaniesFn == nil {
+		return map[string]bool{}, nil
+	}
+	return m.KnownCompaniesFn(ctx, names)
+}
+
+func (m *JobRepository) Stats(ctx context.Context, since, today time.Time) (*db.CollectStats, error) {
+	return m.StatsFn(ctx, since, today)
 }

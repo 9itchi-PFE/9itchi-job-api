@@ -64,7 +64,8 @@ func (r *bookRepository) List(ctx context.Context, openOn time.Time, limit, offs
 	}
 	rows, err := r.store.Conn(ctx).Query(ctx, `
 SELECT b.id, b.company, b.sector, b.city, b.title, b.summary, b.year, b.published_on, b.pdf_url, b.pages, b.created_at, b.updated_at,
-  (SELECT count(*) FROM jobs j WHERE j.book_id = b.id AND (j.closes_on IS NULL OR j.closes_on >= $1::date))::int AS open_jobs
+  (SELECT count(*) FROM jobs j WHERE j.book_id = b.id AND j.review_status = 'published'
+    AND (j.closes_on IS NULL OR j.closes_on >= $1::date))::int AS open_jobs
 FROM pfe_books b
 ORDER BY b.published_on DESC, b.id
 LIMIT $2 OFFSET $3`, openOn, limit, offset)
