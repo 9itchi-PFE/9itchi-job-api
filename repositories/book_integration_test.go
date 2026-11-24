@@ -167,6 +167,8 @@ func TestSearchOrders(t *testing.T) {
 	_, n, err := jobs.Search(ctx, db.JobFilter{})
 	require.NoError(t, err)
 	assert.Equal(t, 4, n, "limit 0 counts only")
+
+	assert.Equal(t, []string{"full", "half"}, titles(db.JobFilter{Query: "C++"}), "a query naming a skill finds the offers listing it")
 }
 
 func idOf(t *testing.T, jobs JobRepository, title string) string {

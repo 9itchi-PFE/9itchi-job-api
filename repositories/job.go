@@ -40,7 +40,7 @@ func NewJobRepository(store *Store) JobRepository {
 }
 
 const summaryColumns = `id, title, company, location, contract_type, source_url, source, left(description, 300) AS snippet, posted_at,
-  stipend_tnd, duration_months, work_mode, closes_on, skills, pair_ok, book_id, apply_email IS NOT NULL AS easy_apply,
+  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email IS NOT NULL AS easy_apply,
   ref, pdf_page, places, topic`
 
 const jobColumns = `id, title, company, location, contract_type, source_url, source, description, posted_at, hash,
@@ -72,8 +72,9 @@ func (q *query) where() string {
 func filterJobs(q *query, f db.JobFilter) string {
 	qParam := ""
 	if f.Query != "" {
+		// Words of the title, company or description, or a skill named exactly (« React », « C++ »).
 		qParam = q.arg(f.Query)
-		q.conds = append(q.conds, "search @@ websearch_to_tsquery('simple', "+qParam+")")
+		q.conds = append(q.conds, "(search @@ websearch_to_tsquery('simple', "+qParam+") OR EXISTS (SELECT 1 FROM unnest(skills) sk WHERE lower(sk) = lower("+qParam+")))")
 	}
 	if f.Location != "" {
 		q.conds = append(q.conds, "location ILIKE '%' || "+q.arg(likeEscaper.Replace(f.Location))+" || '%'")

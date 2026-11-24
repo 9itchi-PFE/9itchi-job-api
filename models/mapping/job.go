@@ -50,6 +50,7 @@ func ToJobSummaryResponse(j *db.JobSummary) api.JobSummaryResponse {
 		StipendTND:     j.StipendTND,
 		DurationMonths: j.DurationMonths,
 		WorkMode:       j.WorkMode,
+		StartsOn:       day(j.StartsOn),
 		ClosesOn:       day(j.ClosesOn),
 		Skills:         skills(j.Skills),
 		PairOK:         j.PairOK,

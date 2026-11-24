@@ -42,6 +42,7 @@ type JobSummaryResponse struct {
 	StipendTND     *int      `json:"stipend_tnd"`
 	DurationMonths *int      `json:"duration_months"`
 	WorkMode       *string   `json:"work_mode"`
+	StartsOn       *string   `json:"starts_on"`
 	ClosesOn       *string   `json:"closes_on"`
 	Skills         []string  `json:"skills"`
 	PairOK         bool      `json:"pair_ok"`

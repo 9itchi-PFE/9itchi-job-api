@@ -48,6 +48,7 @@ type JobSummary struct {
 	StipendTND     *int       `db:"stipend_tnd"`
 	DurationMonths *int       `db:"duration_months"`
 	WorkMode       *string    `db:"work_mode"`
+	StartsOn       *time.Time `db:"starts_on"`
 	ClosesOn       *time.Time `db:"closes_on"`
 	Skills         []string   `db:"skills"`
 	PairOK         bool       `db:"pair_ok"`

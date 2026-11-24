@@ -193,13 +193,13 @@ func TestGetJobWithBookAndSaved(t *testing.T) {
 	}
 	svc := newSvc(repo)
 	svc.books = &mocks.BookRepository{GetByIDFn: func(context.Context, string) (*db.Book, error) {
-		return &db.Book{ID: bookID, Company: "Novapay Systems", Sector: &sector, Title: "Sujets PFE 2027"}, nil
+		return &db.Book{ID: bookID, Company: "Novapay Systems", Sector: &sector, Title: "Sujets PFE 2027", Year: 2027}, nil
 	}}
 	res, apiErr := svc.GetJob(context.Background(), userID, jobID)
 	require.Nil(t, apiErr)
 	assert.True(t, res.Saved)
 	require.NotNil(t, res.Book)
-	assert.Equal(t, api.BookBrief{ID: bookID, Company: "Novapay Systems", Sector: &sector, Title: "Sujets PFE 2027", OpenJobs: 12}, *res.Book)
+	assert.Equal(t, api.BookBrief{ID: bookID, Company: "Novapay Systems", Sector: &sector, Title: "Sujets PFE 2027", Year: 2027, OpenJobs: 12}, *res.Book)
 	assert.Equal(t, bookID, repo.Filter.BookID)
 
 	svc.books = &mocks.BookRepository{GetByIDFn: func(context.Context, string) (*db.Book, error) { return nil, repositories.ErrNotFound }}

@@ -8,6 +8,7 @@ type BookBrief struct {
 	Company  string  `json:"company"`
 	Sector   *string `json:"sector"`
 	Title    string  `json:"title"`
+	Year     int     `json:"year"`
 	OpenJobs int     `json:"open_jobs"`
 }
 

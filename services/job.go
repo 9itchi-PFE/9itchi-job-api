@@ -382,7 +382,7 @@ func (s *jobService) GetJob(ctx context.Context, userID string, id string) (*api
 			if err != nil {
 				return nil, internalError("count book jobs", err)
 			}
-			res.Book = &api.BookBrief{ID: b.ID, Company: b.Company, Sector: b.Sector, Title: b.Title, OpenJobs: open}
+			res.Book = &api.BookBrief{ID: b.ID, Company: b.Company, Sector: b.Sector, Title: b.Title, Year: b.Year, OpenJobs: open}
 		}
 	}
 	return res, nil
