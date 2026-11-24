@@ -9,8 +9,9 @@ import (
 
 // Services holds service implementations and the peer clients they call.
 type Services struct {
-	Job     JobService
-	Clients *Clients
+	Job         JobService
+	Preferences PreferencesService
+	Clients     *Clients
 }
 
 // Clients holds one HTTP client per peer service (singletons, 50s timeout).
@@ -21,7 +22,8 @@ type Clients struct {
 
 func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Services {
 	return &Services{
-		Job: NewJobService(repos.Job),
+		Job:         NewJobService(repos.Job),
+		Preferences: NewPreferencesService(repos.Prefs, repos.Job),
 		Clients: &Clients{
 			Ai:      ai.New(config.AiAPIURL, config.InternalAPIKey),
 			Account: account.New(config.AccountAPIURL, config.InternalAPIKey),

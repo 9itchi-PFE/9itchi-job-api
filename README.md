@@ -9,6 +9,9 @@ Port `8084`, health `/health`.
 | Method | Path | Access | Handler |
 |---|---|---|---|
 | GET | `/jobs` | user | ListJobs |
+| GET | `/preferences` | user | GetPreferences |
+| PUT | `/preferences` | user | SavePreferences |
+| POST | `/preferences/preview` | user | PreviewPreferences |
 | GET | `/jobs/recommended` | user | RecommendedJobs (501, needs ai-api) |
 | GET | `/jobs/:id` | user | GetJob |
 | POST | `/internal/jobs/ingest` | internal (`x-api-key`) | IngestJobs |
@@ -84,3 +87,7 @@ go run main.go
 go test ./...
 go test -tags integration -count=1 ./repositories/...
 ```
+
+## Preferences (screen 1.3 « Ce que tu veux »)
+
+`job_preferences` keeps one row per student: `topics` (codes `embedded, web, mobile, data, cloud, security, networks`), `skills`, `places` (city or country names, plus `remote` and `anywhere`), `work_mode` (`on_site|hybrid|remote`), `start_month` (`YYYY-MM`), `duration_months`, `paid_only`, `team` (`solo|pair|both`). `null` is a question not answered yet; responses carry `unanswered`. `PUT` replaces every answer. `POST /preferences/preview` counts the open offers for choices not saved yet (« 43 offres pour toi »): an offer passes a point it says nothing about (no skills listed, no work mode, no duration, no start date). Topics do not filter yet (offers have no topic). Migration `0003`.
