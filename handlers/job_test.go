@@ -34,6 +34,13 @@ func (m *mockJobService) ListJobs(_ context.Context, _ string, q api.ListJobsQue
 	return &api.JobListResponse{Items: []api.JobSummaryResponse{{ID: "1", Snippet: "s"}}, Total: 1, Page: 1, PageSize: 20}, nil
 }
 
+func (m *mockJobService) ApplyInfo(_ context.Context, id string) (*api.ApplyInfoResponse, *models.ApiError) {
+	if id == "missing" {
+		return nil, &models.ApiError{Code: 404, Error: assert.AnError}
+	}
+	return &api.ApplyInfoResponse{ID: id, Title: "T", ApplyEmail: "rh@acme.tn", Open: true}, nil
+}
+
 func (m *mockJobService) RecommendedJobs(context.Context, string) (*api.JobListResponse, *models.ApiError) {
 	return nil, models.NotImplemented()
 }
@@ -215,4 +222,13 @@ func TestSaveJobHandlers(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, w.Code)
 	assert.Equal(t, []string{"abc", "missing"}, m.saved)
 	assert.Equal(t, []string{"abc"}, m.unsaved)
+}
+
+func TestApplyInfoHandler(t *testing.T) {
+	w := do(ApplyInfo(&mockJobService{}), http.MethodGet, "/internal/jobs/j1", "/internal/jobs/:id", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"id":"j1","title":"T","company":"","location":"","description":"","apply_email":"rh@acme.tn","closes_on":"","open":true}`, w.Body.String())
+
+	w = do(ApplyInfo(&mockJobService{}), http.MethodGet, "/internal/jobs/missing", "/internal/jobs/:id", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
 }

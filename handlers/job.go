@@ -51,6 +51,18 @@ func GetJob(svc services.JobService) gin.HandlerFunc {
 	}
 }
 
+// ApplyInfo: GET /internal/jobs/:id (internal) a published offer with the recruiter's address.
+func ApplyInfo(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.ApplyInfo(c.Request.Context(), c.Param("id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
 // IngestJobs: POST /internal/jobs/ingest (internal) bulk upsert from scrapers with dedup.
 func IngestJobs(svc services.JobService) gin.HandlerFunc {
 	return func(c *gin.Context) {

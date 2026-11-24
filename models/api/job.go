@@ -166,3 +166,18 @@ type CleanupExpiredQuery struct {
 type CleanupExpiredResponse struct {
 	Deleted int64 `json:"deleted"`
 }
+
+// ApplyInfoResponse is GET /internal/jobs/:id: what email-api needs to send an application. It carries the
+// recruiter's address, so it is internal only.
+type ApplyInfoResponse struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Company     string `json:"company"`
+	Location    string `json:"location"`
+	Description string `json:"description"`
+	ApplyEmail  string `json:"apply_email"`
+	// ClosesOn is the deadline as YYYY-MM-DD, empty when the offer has none.
+	ClosesOn string `json:"closes_on"`
+	// Open is false once the deadline has passed.
+	Open bool `json:"open"`
+}
