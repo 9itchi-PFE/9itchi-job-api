@@ -27,6 +27,9 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 	userGroup.Use(AuthMiddleware())
 	{
 		userGroup.GET("/jobs", handlers.ListJobs(services.Job))
+		userGroup.GET("/preferences", handlers.GetPreferences(services.Preferences))
+		userGroup.PUT("/preferences", handlers.SavePreferences(services.Preferences))
+		userGroup.POST("/preferences/preview", handlers.PreviewPreferences(services.Preferences))
 		userGroup.GET("/jobs/recommended", handlers.RecommendedJobs(services.Job))
 		userGroup.GET("/jobs/:id", handlers.GetJob(services.Job))
 	}
