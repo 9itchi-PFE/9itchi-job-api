@@ -31,7 +31,13 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		userGroup.PUT("/preferences", handlers.SavePreferences(services.Preferences))
 		userGroup.POST("/preferences/preview", handlers.PreviewPreferences(services.Preferences))
 		userGroup.GET("/jobs/recommended", handlers.RecommendedJobs(services.Job))
+		userGroup.GET("/jobs/counts", handlers.JobCounts(services.Job))
 		userGroup.GET("/jobs/:id", handlers.GetJob(services.Job))
+		userGroup.GET("/jobs/:id/similar", handlers.SimilarJobs(services.Job))
+		userGroup.PUT("/jobs/:id/save", handlers.SaveJob(services.Job))
+		userGroup.DELETE("/jobs/:id/save", handlers.UnsaveJob(services.Job))
+		userGroup.GET("/books", handlers.ListBooks(services.Book))
+		userGroup.GET("/books/:id", handlers.GetBook(services.Book))
 	}
 
 	// internal endpoints
@@ -40,6 +46,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 	{
 		internalGroup.POST("/internal/jobs/ingest", handlers.IngestJobs(services.Job))
 		internalGroup.DELETE("/internal/jobs/expired", handlers.CleanupExpired(services.Job))
+		internalGroup.POST("/internal/books", handlers.CreateBook(services.Book))
 	}
 
 	// Fallback

@@ -9,6 +9,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ const (
 	maxSkills        = 30
 	maxSkillLen      = 50
 	maxEmailLen      = 254
+	maxRefLen        = 20
 )
 
 // workModeAliases maps a normalised input to on_site|hybrid|remote (French and English).
@@ -97,8 +99,15 @@ type JobService interface {
 	ListJobs(ctx context.Context, userID string, q api.ListJobsQuery) (*api.JobListResponse, *models.ApiError)
 	// GET /jobs/recommended: AI-matched offers for the profile
 	RecommendedJobs(ctx context.Context, userID string) (*api.JobListResponse, *models.ApiError)
-	// GET /jobs/:id: job detail
+	// GET /jobs/:id: job detail, with whether the user saved it and its PFE book
 	GetJob(ctx context.Context, userID string, id string) (*api.JobResponse, *models.ApiError)
+	// GET /jobs/counts: open offers, offers for the user, saved offers, offers posted today
+	Counts(ctx context.Context, userID string) (*api.JobCountsResponse, *models.ApiError)
+	// GET /jobs/:id/similar: open offers close to this one (shown when it is closed)
+	Similar(ctx context.Context, userID, id string, limit int) (*api.JobListResponse, *models.ApiError)
+	// PUT /jobs/:id/save and DELETE /jobs/:id/save: keep or forget an offer
+	Save(ctx context.Context, userID, id string) *models.ApiError
+	Unsave(ctx context.Context, userID, id string) *models.ApiError
 	// POST /internal/jobs/ingest: bulk upsert from scrapers with dedup
 	IngestJobs(ctx context.Context, req api.IngestJobsRequest) (*api.IngestJobsResponse, *models.ApiError)
 	// DELETE /internal/jobs/expired: remove expired offers (olderThanDays 0 = default 60, min 7)
@@ -106,12 +115,52 @@ type JobService interface {
 }
 
 type jobService struct {
-	repo repositories.JobRepository
-	now  func() time.Time
+	repo  repositories.JobRepository
+	prefs repositories.PreferencesRepository
+	books repositories.BookRepository
+	now   func() time.Time
 }
 
-func NewJobService(repo repositories.JobRepository) JobService {
-	return &jobService{repo: repo, now: time.Now}
+func NewJobService(repo repositories.JobRepository, prefs repositories.PreferencesRepository, books repositories.BookRepository) JobService {
+	return &jobService{repo: repo, prefs: prefs, books: books, now: time.Now}
+}
+
+// tunis is the platform's time zone, for « nouveaux aujourd'hui ».
+var tunis = func() *time.Location {
+	if l, err := time.LoadLocation("Africa/Tunis"); err == nil {
+		return l
+	}
+	return time.FixedZone("CET", 3600)
+}()
+
+func (s *jobService) today() time.Time { return s.now().UTC().Truncate(24 * time.Hour) }
+
+func notFound(what string) *models.ApiError {
+	return &models.ApiError{Code: 404, Error: errors.New(what + " not found")}
+}
+
+// forYou is the filter of the student's saved preferences on day today; with no preferences every open offer fits.
+func forYou(ctx context.Context, prefs repositories.PreferencesRepository, userID string, today time.Time) (db.JobFilter, error) {
+	p, err := prefs.Get(ctx, userID)
+	if errors.Is(err, repositories.ErrNotFound) || (err == nil && p == nil) {
+		return db.JobFilter{OpenOn: &today}, nil
+	}
+	if err != nil {
+		return db.JobFilter{}, err
+	}
+	a := toAPI(p).Preferences
+	return Filter(a, p.StartMonth, today), nil
+}
+
+// lowerAll lower-cases, trims and drops blank skills.
+func lowerAll(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if v = strings.ToLower(strings.TrimSpace(v)); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func badRequest(format string, a ...any) *models.ApiError {
@@ -123,7 +172,10 @@ func internalError(op string, err error) *models.ApiError {
 	return &models.ApiError{Code: 500, Error: errors.New("internal server error")}
 }
 
-func (s *jobService) ListJobs(ctx context.Context, _ string, q api.ListJobsQuery) (*api.JobListResponse, *models.ApiError) {
+func (s *jobService) ListJobs(ctx context.Context, userID string, q api.ListJobsQuery) (*api.JobListResponse, *models.ApiError) {
+	if !uuidRe.MatchString(userID) {
+		return nil, badRequest("invalid user id")
+	}
 	page, size := q.Page, q.PageSize
 	if page < 1 {
 		page = 1
@@ -134,18 +186,47 @@ func (s *jobService) ListJobs(ctx context.Context, _ string, q api.ListJobsQuery
 	if size > 100 {
 		size = 100
 	}
-	f := db.JobFilter{
-		Query:        strings.TrimSpace(q.Q),
-		Location:     strings.TrimSpace(q.Location),
-		ContractType: q.ContractType,
-		Paid:         q.Paid,
-		Flexible:     q.Flexible,
-		EasyApply:    q.EasyApply,
-		PairOK:       q.PairOK,
-		Relevance:    q.Sort == "relevance",
-		Limit:        size,
-		Offset:       (page - 1) * size,
+	today := s.today()
+	f := db.JobFilter{}
+	if q.Tab == "for_you" {
+		var err error
+		if f, err = forYou(ctx, s.prefs, userID, today); err != nil {
+			return nil, internalError("for you filter", err)
+		}
 	}
+	// Explicit filters narrow the tab further.
+	f.Query = strings.TrimSpace(q.Q)
+	f.Location = strings.TrimSpace(q.Location)
+	f.ContractType = q.ContractType
+	f.Paid = f.Paid || q.Paid
+	f.Flexible = q.Flexible
+	f.EasyApply = q.EasyApply
+	f.PairOK = f.PairOK || q.PairOK
+	if q.Topic != "" {
+		f.Topics = []string{q.Topic}
+	}
+	if q.DurationMonths > 0 {
+		f.Duration = q.DurationMonths
+	}
+	if q.WorkMode != "" {
+		f.WorkMode = q.WorkMode
+	}
+	if q.StartMonth != "" {
+		m, err := time.Parse("2006-01", q.StartMonth)
+		if err != nil {
+			return nil, badRequest("start_month must be YYYY-MM")
+		}
+		f.StartMonth = &m
+	}
+	f.BookID = strings.ToLower(q.BookID)
+	f.UserID = userID
+	f.SavedOnly = q.Tab == "saved"
+	f.MatchSkills = lowerAll(q.Skill)
+	f.Order = q.Sort
+	if f.Order == "date" {
+		f.Order = ""
+	}
+	f.Limit, f.Offset = size, (page-1)*size
 	if f.ContractType != "" && NormalizeContractType(f.ContractType) != f.ContractType {
 		return nil, badRequest("invalid contract_type")
 	}
@@ -156,42 +237,155 @@ func (s *jobService) ListJobs(ctx context.Context, _ string, q api.ListJobsQuery
 		}
 		f.PostedAfter = &d
 	}
-	if !q.IncludeClosed {
-		today := s.now().UTC().Truncate(24 * time.Hour)
+	if q.IncludeClosed {
+		f.OpenOn = nil
+	} else {
 		f.OpenOn = &today
 	}
 	rows, total, err := s.repo.Search(ctx, f)
 	if err != nil {
 		return nil, internalError("search jobs", err)
 	}
+	return &api.JobListResponse{Items: summaries(rows), Total: total, Page: page, PageSize: size}, nil
+}
+
+func summaries(rows []*db.JobSummary) []api.JobSummaryResponse {
 	items := make([]api.JobSummaryResponse, 0, len(rows))
 	for _, r := range rows {
 		if r != nil {
 			items = append(items, mapping.ToJobSummaryResponse(r))
 		}
 	}
-	return &api.JobListResponse{Items: items, Total: total, Page: page, PageSize: size}, nil
+	return items
+}
+
+func (s *jobService) Counts(ctx context.Context, userID string) (*api.JobCountsResponse, *models.ApiError) {
+	if !uuidRe.MatchString(userID) {
+		return nil, badRequest("invalid user id")
+	}
+	today := s.today()
+	mine, err := forYou(ctx, s.prefs, userID, today)
+	if err != nil {
+		return nil, internalError("for you filter", err)
+	}
+	y, m, d := s.now().In(tunis).Date()
+	midnight := time.Date(y, m, d, 0, 0, 0, 0, tunis)
+	filters := []db.JobFilter{
+		{OpenOn: &today},
+		mine,
+		{OpenOn: &today, UserID: userID, SavedOnly: true},
+		{OpenOn: &today, PostedAfter: &midnight},
+	}
+	n := make([]int, len(filters))
+	for i, f := range filters {
+		f.Limit = 0
+		if _, n[i], err = s.repo.Search(ctx, f); err != nil {
+			return nil, internalError("count jobs", err)
+		}
+	}
+	return &api.JobCountsResponse{Open: n[0], ForYou: n[1], Saved: n[2], NewToday: n[3]}, nil
+}
+
+func (s *jobService) Similar(ctx context.Context, userID, id string, limit int) (*api.JobListResponse, *models.ApiError) {
+	if !uuidRe.MatchString(userID) {
+		return nil, badRequest("invalid user id")
+	}
+	if !uuidRe.MatchString(id) {
+		return nil, badRequest("invalid job id")
+	}
+	if limit < 1 || limit > 12 {
+		limit = 3
+	}
+	j, err := s.repo.GetByID(ctx, id)
+	if errors.Is(err, repositories.ErrNotFound) || (err == nil && j == nil) {
+		return nil, notFound("job")
+	}
+	if err != nil {
+		return nil, internalError("get job", err)
+	}
+	today := s.today()
+	f := db.JobFilter{ExcludeID: j.ID, OpenOn: &today, UserID: userID, MatchSkills: lowerAll(j.Skills), Order: db.OrderMatch, Limit: limit}
+	if j.Topic != nil {
+		f.Topics = []string{*j.Topic}
+	}
+	if len(j.Skills) > 0 {
+		f.Skills = j.Skills
+	}
+	rows, total, err := s.repo.Search(ctx, f)
+	if err != nil {
+		return nil, internalError("similar jobs", err)
+	}
+	return &api.JobListResponse{Items: summaries(rows), Total: total, Page: 1, PageSize: limit}, nil
+}
+
+func (s *jobService) Save(ctx context.Context, userID, id string) *models.ApiError {
+	if !uuidRe.MatchString(userID) {
+		return badRequest("invalid user id")
+	}
+	if !uuidRe.MatchString(id) {
+		return badRequest("invalid job id")
+	}
+	found, err := s.repo.Save(ctx, userID, strings.ToLower(id))
+	if err != nil {
+		return internalError("save job", err)
+	}
+	if !found {
+		return notFound("job")
+	}
+	return nil
+}
+
+func (s *jobService) Unsave(ctx context.Context, userID, id string) *models.ApiError {
+	if !uuidRe.MatchString(userID) {
+		return badRequest("invalid user id")
+	}
+	if !uuidRe.MatchString(id) {
+		return badRequest("invalid job id")
+	}
+	if err := s.repo.Unsave(ctx, userID, strings.ToLower(id)); err != nil {
+		return internalError("unsave job", err)
+	}
+	return nil
 }
 
 func (s *jobService) RecommendedJobs(_ context.Context, _ string) (*api.JobListResponse, *models.ApiError) {
 	return nil, models.NotImplemented()
 }
 
-func (s *jobService) GetJob(ctx context.Context, _ string, id string) (*api.JobResponse, *models.ApiError) {
+func (s *jobService) GetJob(ctx context.Context, userID string, id string) (*api.JobResponse, *models.ApiError) {
+	if !uuidRe.MatchString(userID) {
+		return nil, badRequest("invalid user id")
+	}
 	if !uuidRe.MatchString(id) {
 		return nil, badRequest("invalid job id")
 	}
 	j, err := s.repo.GetByID(ctx, id)
+	if errors.Is(err, repositories.ErrNotFound) || (err == nil && j == nil) {
+		return nil, notFound("job")
+	}
 	if err != nil {
-		if errors.Is(err, repositories.ErrNotFound) {
-			return nil, &models.ApiError{Code: 404, Error: errors.New("job not found")}
-		}
 		return nil, internalError("get job", err)
 	}
-	if j == nil {
-		return nil, &models.ApiError{Code: 404, Error: errors.New("job not found")}
+	res := mapping.ToJobResponse(j)
+	if res.Saved, err = s.repo.IsSaved(ctx, userID, j.ID); err != nil {
+		return nil, internalError("is saved", err)
 	}
-	return mapping.ToJobResponse(j), nil
+	if j.BookID != nil {
+		b, err := s.books.GetByID(ctx, *j.BookID)
+		switch {
+		case errors.Is(err, repositories.ErrNotFound) || (err == nil && b == nil):
+		case err != nil:
+			return nil, internalError("get book", err)
+		default:
+			today := s.today()
+			_, open, err := s.repo.Search(ctx, db.JobFilter{BookID: b.ID, OpenOn: &today})
+			if err != nil {
+				return nil, internalError("count book jobs", err)
+			}
+			res.Book = &api.BookBrief{ID: b.ID, Company: b.Company, Sector: b.Sector, Title: b.Title, OpenJobs: open}
+		}
+	}
+	return res, nil
 }
 
 // validateIngestItem returns the db row for a valid item or the rejection reason.
@@ -304,6 +498,32 @@ func applyPFEFields(job *db.Job, it api.IngestJobItem) string {
 		id = strings.ToLower(id)
 		job.BookID = &id
 	}
+	if r := strings.TrimSpace(it.Ref); r != "" {
+		if len([]rune(r)) > maxRefLen {
+			return "ref too long (max 20 characters)"
+		}
+		job.Ref = &r
+	}
+	if it.PdfPage != nil {
+		if *it.PdfPage < 1 || *it.PdfPage > 500 {
+			return "pdf_page must be between 1 and 500"
+		}
+		v := *it.PdfPage
+		job.PdfPage = &v
+	}
+	if it.Places != nil {
+		if *it.Places < 1 || *it.Places > 50 {
+			return "places must be between 1 and 50"
+		}
+		v := *it.Places
+		job.Places = &v
+	}
+	if t := strings.TrimSpace(it.Topic); t != "" {
+		if !slices.Contains(api.Topics, t) {
+			return "topic must be one of embedded, web, mobile, data, cloud, security, networks"
+		}
+		job.Topic = &t
+	}
 	if e := strings.TrimSpace(it.ApplyEmail); e != "" {
 		addr, err := mail.ParseAddress(e)
 		if err != nil || addr.Address != e || len(e) > maxEmailLen {
@@ -336,8 +556,21 @@ func (s *jobService) IngestJobs(ctx context.Context, req api.IngestJobsRequest) 
 		return nil, badRequest("max 500 jobs per call")
 	}
 	res := &api.IngestJobsResponse{Received: len(req.Jobs), Errors: []api.IngestError{}}
+	var bookIDs []string
+	for _, it := range req.Jobs {
+		if id := strings.ToLower(strings.TrimSpace(it.BookID)); uuidRe.MatchString(id) && !slices.Contains(bookIDs, id) {
+			bookIDs = append(bookIDs, id)
+		}
+	}
+	books, err := s.books.Existing(ctx, bookIDs)
+	if err != nil {
+		return nil, internalError("check books", err)
+	}
 	for i, it := range req.Jobs {
 		job, reason := s.validateIngestItem(source, it)
+		if job != nil && job.BookID != nil && !books[*job.BookID] {
+			job, reason = nil, "book_id is not a known PFE book"
+		}
 		if job == nil {
 			res.Rejected++
 			res.Errors = append(res.Errors, api.IngestError{Index: i, Reason: reason})

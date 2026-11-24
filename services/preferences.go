@@ -150,7 +150,7 @@ func (s *preferencesService) Save(ctx context.Context, userID string, in api.Pre
 
 // Filter turns preferences into the offer filter (also used later for recommendations).
 func Filter(p api.Preferences, start *time.Time, today time.Time) db.JobFilter {
-	f := db.JobFilter{Skills: p.Skills, StartMonth: start, OpenOn: &today, Limit: 1}
+	f := db.JobFilter{Topics: p.Topics, Skills: p.Skills, StartMonth: start, OpenOn: &today, Limit: 1}
 	for _, place := range p.Places {
 		switch place {
 		case api.PlaceAnywhere:

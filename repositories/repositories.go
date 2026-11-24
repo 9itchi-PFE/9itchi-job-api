@@ -11,6 +11,7 @@ type Repositories struct {
 	Store *Store
 	Job   JobRepository
 	Prefs PreferencesRepository
+	Book  BookRepository
 }
 
 // InitRepositories connects to PostgreSQL, applies migrations and builds the repositories.
@@ -26,6 +27,7 @@ func InitRepositories(ctx context.Context, config utils.AppConfig) (*Repositorie
 		Store: store,
 		Job:   NewJobRepository(store),
 		Prefs: NewPreferencesRepository(store),
+		Book:  NewBookRepository(store),
 	}, nil
 }
 

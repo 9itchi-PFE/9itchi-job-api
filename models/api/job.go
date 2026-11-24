@@ -13,9 +13,19 @@ type ListJobsQuery struct {
 	EasyApply     bool   `form:"easy_apply"`
 	PairOK        bool   `form:"pair_ok"`
 	IncludeClosed bool   `form:"include_closed"`
-	Sort          string `form:"sort" binding:"omitempty,oneof=date relevance"`
-	Page          int    `form:"page" binding:"omitempty,min=1"`
-	PageSize      int    `form:"page_size" binding:"omitempty,min=1,max=100"`
+	// Tab is the offers screen tab: for_you (the student's preferences), all (default) or saved.
+	Tab string `form:"tab" binding:"omitempty,oneof=for_you all saved"`
+	// More filters (« Plus de filtres »): topic, duration, start month, work mode, and the offers of one PFE book.
+	Topic          string `form:"topic" binding:"omitempty,oneof=embedded web mobile data cloud security networks"`
+	DurationMonths int    `form:"duration_months" binding:"omitempty,min=1,max=12"`
+	StartMonth     string `form:"start_month" binding:"omitempty,datetime=2006-01"`
+	WorkMode       string `form:"work_mode" binding:"omitempty,oneof=on_site hybrid remote"`
+	BookID         string `form:"book_id" binding:"omitempty,uuid"`
+	// Skill lists the student's CV skills (repeat the parameter); sort=match puts first the offers they cover best.
+	Skill    []string `form:"skill" binding:"max=50,dive,max=50"`
+	Sort     string   `form:"sort" binding:"omitempty,oneof=date relevance closing match"`
+	Page     int      `form:"page" binding:"omitempty,min=1"`
+	PageSize int      `form:"page_size" binding:"omitempty,min=1,max=100"`
 }
 
 // JobSummaryResponse is a list item (snippet only, no full description).
@@ -37,6 +47,11 @@ type JobSummaryResponse struct {
 	PairOK         bool      `json:"pair_ok"`
 	BookID         *string   `json:"book_id"`
 	EasyApply      bool      `json:"easy_apply"`
+	Ref            *string   `json:"ref"`
+	PdfPage        *int      `json:"pdf_page"`
+	Places         *int      `json:"places"`
+	Topic          *string   `json:"topic"`
+	Saved          bool      `json:"saved"`
 }
 
 // JobListResponse is the paginated result of GET /jobs.
@@ -67,8 +82,28 @@ type JobResponse struct {
 	BookID         *string   `json:"book_id"`
 	EasyApply      bool      `json:"easy_apply"`
 	StartsOn       *string   `json:"starts_on"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	Ref            *string   `json:"ref"`
+	PdfPage        *int      `json:"pdf_page"`
+	Places         *int      `json:"places"`
+	Topic          *string   `json:"topic"`
+	Saved          bool      `json:"saved"`
+	// Book is the PFE book the offer comes from (null when it does not come from one).
+	Book      *BookBrief `json:"book"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+// JobCountsResponse feeds the offers screen header and tabs: « 214 sujets ouverts · 38 pour ton CV · 6 nouveaux aujourd'hui ».
+type JobCountsResponse struct {
+	Open     int `json:"open"`
+	ForYou   int `json:"for_you"`
+	Saved    int `json:"saved"`
+	NewToday int `json:"new_today"`
+}
+
+// SimilarJobsQuery is the query string of GET /jobs/:id/similar.
+type SimilarJobsQuery struct {
+	Limit int `form:"limit" binding:"omitempty,min=1,max=12"`
 }
 
 // IngestJobItem is one pushed job. Items are validated individually by the service so one bad item does not fail the batch.
@@ -90,6 +125,11 @@ type IngestJobItem struct {
 	PairOK         bool     `json:"pair_ok"`         // open to a pair of students (binome)
 	BookID         string   `json:"book_id"`         // PFE book uuid
 	ApplyEmail     string   `json:"apply_email"`     // enables 1-click apply
+	// Book topic fields, all optional.
+	Ref     string `json:"ref"`      // reference in the book, e.g. NP-01
+	PdfPage *int   `json:"pdf_page"` // page of the book PDF, 1 to 500
+	Places  *int   `json:"places"`   // number of students taken, 1 to 50
+	Topic   string `json:"topic"`    // embedded|web|mobile|data|cloud|security|networks
 }
 
 // IngestJobsRequest is the validated body of POST /internal/jobs/ingest.

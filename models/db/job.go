@@ -23,6 +23,11 @@ type Job struct {
 	Skills         []string   `db:"skills" json:"skills"`
 	PairOK         bool       `db:"pair_ok" json:"pair_ok"`
 	BookID         *string    `db:"book_id" json:"book_id"`
+	// Book fields of one topic (nil = not from a book, or unknown).
+	Ref     *string `db:"ref" json:"ref"`
+	PdfPage *int    `db:"pdf_page" json:"pdf_page"`
+	Places  *int    `db:"places" json:"places"`
+	Topic   *string `db:"topic" json:"topic"`
 	// ApplyEmail is where 1-click applications are sent; never exposed in public responses.
 	ApplyEmail *string   `db:"apply_email" json:"-"`
 	CreatedAt  time.Time `db:"created_at" json:"created_at"`
@@ -48,6 +53,12 @@ type JobSummary struct {
 	PairOK         bool       `db:"pair_ok"`
 	BookID         *string    `db:"book_id"`
 	EasyApply      bool       `db:"easy_apply"`
+	Ref            *string    `db:"ref"`
+	PdfPage        *int       `db:"pdf_page"`
+	Places         *int       `db:"places"`
+	Topic          *string    `db:"topic"`
+	// Saved is true when JobFilter.UserID saved this offer.
+	Saved bool `db:"saved"`
 }
 
 // JobFilter holds validated search criteria for the repository.
@@ -69,9 +80,27 @@ type JobFilter struct {
 	WorkMode   string     // on_site|hybrid|remote
 	Duration   int        // months
 	StartMonth *time.Time // first day of the month the internship starts
+	Topics     []string   // offers on one of these topics, or with no topic
+	BookID     string     // offers of one PFE book
+	ExcludeID  string     // leave this offer out (similar offers)
 	// OpenOn hides offers whose closing date is before this day (nil = keep closed offers).
-	OpenOn    *time.Time
-	Relevance bool
-	Limit     int
-	Offset    int
+	OpenOn *time.Time
+	// UserID fills JobSummary.Saved; with SavedOnly, only the offers this user saved are kept.
+	UserID    string
+	SavedOnly bool
+	// MatchSkills are the student's CV skills, lower-cased; Order "match" sorts by the share of an offer's skills they cover.
+	MatchSkills []string
+	// Order is "" (newest first), "relevance" (needs Query), "closing" (closing soonest first), "match" or "book".
+	Order  string
+	Limit  int
+	Offset int
 }
+
+// Sort orders of JobFilter.Order.
+const (
+	OrderRelevance = "relevance"
+	OrderClosing   = "closing"
+	OrderMatch     = "match"
+	// OrderBook lists a book's topics as the PDF does.
+	OrderBook = "book"
+)
