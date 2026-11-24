@@ -114,6 +114,9 @@ type JobFilter struct {
 	Review string
 	// ClosedBefore keeps offers whose closing date is before this day (admin « Date dépassée »).
 	ClosedBefore *time.Time
+	// VisibleSince keeps offers that students could see from this time on: reviewed since then, or added since then
+	// when they needed no review (digest of new offers).
+	VisibleSince *time.Time
 	// UserID fills JobSummary.Saved; with SavedOnly, only the offers this user saved are kept.
 	UserID    string
 	SavedOnly bool

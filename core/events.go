@@ -15,6 +15,7 @@ const (
 	EventEmailFailed         = "email.failed"
 	EventEmailOpened         = "email.opened"
 	EventJobsMatched         = "jobs.matched"
+	EventJobClosingSoon      = "job.closing_soon"
 	EventSubscriptionCreated = "subscription.created"
 	EventPaymentCompleted    = "payment.completed"
 )
@@ -24,7 +25,7 @@ type Publisher interface {
 	Publish(ctx context.Context, event string, payload any) error
 }
 
-// LogPublisher logs the event name only (never the payload). Default until RabbitMQ is wired.
+// LogPublisher logs the event name only (never the payload). Used when RABBITMQ_URL is not set.
 type LogPublisher struct{}
 
 func (LogPublisher) Publish(_ context.Context, event string, _ any) error {

@@ -25,6 +25,8 @@ Port `8084`, health `/health`.
 | DELETE | `/internal/jobs/expired` | internal (`x-api-key`) | CleanupExpired |
 | POST | `/internal/books` | internal (`x-api-key`) | CreateBook (201) |
 | POST | `/internal/sources/run-due` | internal (`x-api-key`) | RunDueSources (202) |
+| POST | `/internal/alerts/closing` | internal (`x-api-key`) | SendClosingAlerts: `{"sent": N, "failed": N}` |
+| POST | `/internal/alerts/matches` | internal (`x-api-key`) | SendMatchAlerts: `{"sent": N, "failed": N}` |
 | GET | `/admin/sources` | admin | ListSources |
 | POST | `/admin/sources` | admin | CreateSource (201) |
 | PATCH | `/admin/sources/:id` | admin | UpdateSource |
@@ -93,6 +95,21 @@ curl -X DELETE "http://localhost:8084/internal/jobs/expired?older_than_days=60" 
 ```
 
 Deletes jobs with `posted_at` older than the cutoff. `older_than_days` defaults to 60, minimum 7. Returns `{"deleted": N}`.
+
+## Events (RabbitMQ)
+
+Optional. With `RABBITMQ_URL` set, `job.closing_soon` (a saved offer closes within 3 days) and `jobs.matched` (new offers fit a student, once a day at most) are published to the topic exchange `9itchi.events` (routing key = event name) as persistent JSON messages, each confirmed by the broker and carrying a message id consumers deduplicate on. Without the variable the event name is only logged.
+
+A publish failure is logged and never fails the request (an alert that could not be raised is tried again, see Alerts). A broker that cannot be reached is left alone for 15 s, so it costs one short wait and not one per request; events raised meanwhile are lost (there is no outbox). Broker tests: `RABBITMQ_TEST_URL=amqp://guest:guest@localhost:5672/ go test -tags integration ./core/` (skipped without the variable).
+
+## Alerts (sprint 6)
+
+Two alerts of « Paramètres → Alertes » start here. job-api only raises the event: notification-api reads the student's settings and makes it a notification, an email, both or nothing. schedule-api calls both endpoints during the day in Tunis.
+
+- `POST /internal/alerts/closing` raises `job.closing_soon` (`user_id`, `job_id`, `job_title`, `company`, `closes_on`, `days_left`) for each saved offer that is published and closes today or within 3 days. A saved offer is reminded once (`saved_jobs.closing_reminded_at`).
+- `POST /internal/alerts/matches` raises `jobs.matched` (`user_id`, `count`) for each student with preferences who has open offers fitting them that became visible since their last digest (since they answered, the first time). A student is looked at once every 20 hours at most (`job_preferences.matches_notified_at`), so at most one digest a day; nothing is raised when nothing is new.
+
+Each call takes 200 rows at most and claims them first (`FOR UPDATE SKIP LOCKED`), so several instances never raise the same alert twice. An event that could not be published gives its claim back and is counted in `failed`: the next call tries it again.
 
 ## Run
 

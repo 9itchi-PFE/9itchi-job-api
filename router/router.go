@@ -66,6 +66,8 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		internalGroup.DELETE("/internal/jobs/expired", handlers.CleanupExpired(services.Job))
 		internalGroup.POST("/internal/books", handlers.CreateBook(services.Book))
 		internalGroup.POST("/internal/sources/run-due", handlers.RunDueSources(services.Collect))
+		internalGroup.POST("/internal/alerts/closing", handlers.SendClosingAlerts(services.Alert))
+		internalGroup.POST("/internal/alerts/matches", handlers.SendMatchAlerts(services.Alert))
 	}
 
 	// Fallback
