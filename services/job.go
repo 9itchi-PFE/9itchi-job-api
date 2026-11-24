@@ -108,6 +108,8 @@ type JobService interface {
 	// PUT /jobs/:id/save and DELETE /jobs/:id/save: keep or forget an offer
 	Save(ctx context.Context, userID, id string) *models.ApiError
 	Unsave(ctx context.Context, userID, id string) *models.ApiError
+	// GET /internal/jobs/:id: a published offer with the recruiter's address, for email-api
+	ApplyInfo(ctx context.Context, id string) (*api.ApplyInfoResponse, *models.ApiError)
 	// POST /internal/jobs/ingest: bulk upsert from scrapers with dedup
 	IngestJobs(ctx context.Context, req api.IngestJobsRequest) (*api.IngestJobsResponse, *models.ApiError)
 	// DELETE /internal/jobs/expired: remove expired offers (olderThanDays 0 = default 60, min 7)
@@ -393,6 +395,32 @@ func (s *jobService) GetJob(ctx context.Context, userID string, id string) (*api
 			}
 			res.Book = &api.BookBrief{ID: b.ID, Company: b.Company, Sector: b.Sector, Title: b.Title, Year: b.Year, OpenJobs: open}
 		}
+	}
+	return res, nil
+}
+
+func (s *jobService) ApplyInfo(ctx context.Context, id string) (*api.ApplyInfoResponse, *models.ApiError) {
+	if !uuidRe.MatchString(id) {
+		return nil, badRequest("invalid job id")
+	}
+	j, err := s.repo.GetByID(ctx, id)
+	if errors.Is(err, repositories.ErrNotFound) || (err == nil && j == nil) {
+		return nil, notFound("job")
+	}
+	if err != nil {
+		return nil, internalError("get job", err)
+	}
+	// An offer the admin has not published does not exist for students, so nobody can apply to it.
+	if j.ReviewStatus != "" && j.ReviewStatus != db.ReviewPublished {
+		return nil, notFound("job")
+	}
+	res := &api.ApplyInfoResponse{ID: j.ID, Title: j.Title, Company: j.Company, Location: j.Location, Description: j.Description, Open: true}
+	if j.ApplyEmail != nil {
+		res.ApplyEmail = *j.ApplyEmail
+	}
+	if j.ClosesOn != nil {
+		res.ClosesOn = j.ClosesOn.Format("2006-01-02")
+		res.Open = !j.ClosesOn.Before(s.today())
 	}
 	return res, nil
 }

@@ -345,3 +345,45 @@ func TestListJobsPFEFilters(t *testing.T) {
 	require.Nil(t, apiErr)
 	assert.Nil(t, repo.Filter.OpenOn)
 }
+
+func TestApplyInfo(t *testing.T) {
+	const id = "123e4567-e89b-12d3-a456-426614174000"
+	mail := "rh@acme.tn"
+	past := fixedNow.AddDate(0, 0, -3)
+	future := fixedNow.AddDate(0, 0, 3)
+	get := func(j *db.Job, err error) *mocks.JobRepository {
+		return &mocks.JobRepository{GetByIDFn: func(context.Context, string) (*db.Job, error) { return j, err }}
+	}
+
+	res, apiErr := newSvc(get(&db.Job{ID: id, Title: "T", Company: "Acme", ApplyEmail: &mail, ClosesOn: &future, ReviewStatus: db.ReviewPublished}, nil)).
+		ApplyInfo(context.Background(), id)
+	require.Nil(t, apiErr)
+	assert.Equal(t, "rh@acme.tn", res.ApplyEmail)
+	assert.True(t, res.Open)
+	assert.Equal(t, future.Format("2006-01-02"), res.ClosesOn)
+
+	res, apiErr = newSvc(get(&db.Job{ID: id, ClosesOn: &past}, nil)).ApplyInfo(context.Background(), id)
+	require.Nil(t, apiErr)
+	assert.False(t, res.Open)
+	assert.Empty(t, res.ApplyEmail)
+
+	res, apiErr = newSvc(get(&db.Job{ID: id}, nil)).ApplyInfo(context.Background(), id)
+	require.Nil(t, apiErr)
+	assert.True(t, res.Open)
+	assert.Empty(t, res.ClosesOn)
+
+	for name, tc := range map[string]struct {
+		id   string
+		repo *mocks.JobRepository
+		code int
+	}{
+		"bad id":      {"abc", get(nil, nil), 400},
+		"not found":   {id, get(nil, repositories.ErrNotFound), 404},
+		"unpublished": {id, get(&db.Job{ID: id, ReviewStatus: db.ReviewPending}, nil), 404},
+		"db error":    {id, get(nil, errors.New("boom")), 500},
+	} {
+		_, apiErr := newSvc(tc.repo).ApplyInfo(context.Background(), tc.id)
+		require.NotNil(t, apiErr, name)
+		assert.Equal(t, tc.code, apiErr.Code, name)
+	}
+}

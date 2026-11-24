@@ -20,6 +20,7 @@ Port `8084`, health `/health`.
 | DELETE | `/jobs/:id/save` | user | UnsaveJob (204) |
 | GET | `/books` | user | ListBooks |
 | GET | `/books/:id` | user | GetBook |
+| GET | `/internal/jobs/:id` | internal (`x-api-key`) | ApplyInfo: a published offer with `apply_email`, `closes_on` and `open`, for email-api |
 | POST | `/internal/jobs/ingest` | internal (`x-api-key`) | IngestJobs |
 | DELETE | `/internal/jobs/expired` | internal (`x-api-key`) | CleanupExpired |
 | POST | `/internal/books` | internal (`x-api-key`) | CreateBook (201) |
