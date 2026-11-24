@@ -127,3 +127,17 @@ func TestCleanupExpiredHandler(t *testing.T) {
 		"/internal/jobs/expired?older_than_days=1", "/internal/jobs/expired", "")
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
+
+func TestListJobsHandlerPFEFilters(t *testing.T) {
+	m := &mockJobService{}
+	w := do(ListJobs(m), http.MethodGet, "/jobs?paid=true&flexible=true&easy_apply=1&pair_ok=true&include_closed=true", "/jobs", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.True(t, m.listQ.Paid)
+	assert.True(t, m.listQ.Flexible)
+	assert.True(t, m.listQ.EasyApply)
+	assert.True(t, m.listQ.PairOK)
+	assert.True(t, m.listQ.IncludeClosed)
+
+	w = do(ListJobs(&mockJobService{}), http.MethodGet, "/jobs?paid=maybe", "/jobs", "")
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}

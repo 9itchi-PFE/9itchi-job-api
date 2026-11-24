@@ -203,3 +203,102 @@ func TestCleanupExpired(t *testing.T) {
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
 }
+
+func TestNormalizeWorkMode(t *testing.T) {
+	cases := map[string]string{
+		"on_site": "on_site", "Sur place": "on_site", "présentiel": "on_site",
+		"Hybride": "hybrid", "hybrid": "hybrid",
+		"À distance": "remote", "remote": "remote", "Télétravail": "remote", "": "",
+	}
+	for in, want := range cases {
+		got, ok := NormalizeWorkMode(in)
+		assert.True(t, ok, in)
+		assert.Equal(t, want, got, in)
+	}
+	_, ok := NormalizeWorkMode("sometimes")
+	assert.False(t, ok)
+}
+
+func TestIngestJobsPFEFields(t *testing.T) {
+	stipend, months := 800, 6
+	full := api.IngestJobItem{
+		Title: "Synchronisation hors ligne", Company: "Novapay", Location: "Sfax", ContractType: "stage",
+		SourceURL: "https://novapay.example/pfe/1", StipendTND: &stipend, DurationMonths: &months,
+		WorkMode: "Hybride", StartsOn: "2027-02-03", ClosesOn: "2026-12-15",
+		Skills: []string{" C++ ", "Linux", "c++", ""}, PairOK: true,
+		BookID: "123E4567-E89B-12D3-A456-426614174000", ApplyEmail: "rh@novapay.example",
+	}
+	repo := &mocks.JobRepository{UpsertFn: func(context.Context, *db.Job) (bool, bool, error) { return true, false, nil }}
+	res, apiErr := newSvc(repo).IngestJobs(context.Background(), api.IngestJobsRequest{Source: "pfe_book", Jobs: []api.IngestJobItem{full}})
+	require.Nil(t, apiErr)
+	require.Equal(t, 1, res.Inserted)
+	j := repo.Upserted[0]
+	assert.Equal(t, 800, *j.StipendTND)
+	assert.Equal(t, 6, *j.DurationMonths)
+	assert.Equal(t, "hybrid", *j.WorkMode)
+	assert.Equal(t, time.Date(2027, 2, 3, 0, 0, 0, 0, time.UTC), *j.StartsOn)
+	assert.Equal(t, time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), *j.ClosesOn)
+	assert.Equal(t, []string{"C++", "Linux"}, j.Skills, "trimmed, deduplicated case-insensitively, blanks dropped")
+	assert.True(t, j.PairOK)
+	assert.Equal(t, "123e4567-e89b-12d3-a456-426614174000", *j.BookID)
+	assert.Equal(t, "rh@novapay.example", *j.ApplyEmail)
+
+	minimal := api.IngestJobItem{Title: "T", Company: "C", SourceURL: "https://x.io"}
+	repo.Upserted = nil
+	_, apiErr = newSvc(repo).IngestJobs(context.Background(), api.IngestJobsRequest{Source: "s", Jobs: []api.IngestJobItem{minimal}})
+	require.Nil(t, apiErr)
+	m := repo.Upserted[0]
+	assert.Nil(t, m.StipendTND)
+	assert.Nil(t, m.WorkMode)
+	assert.Nil(t, m.ClosesOn)
+	assert.Nil(t, m.ApplyEmail)
+	assert.Equal(t, []string{}, m.Skills)
+}
+
+func TestIngestJobsRejectsBadPFEFields(t *testing.T) {
+	neg, zero := -1, 0
+	base := func() api.IngestJobItem {
+		return api.IngestJobItem{Title: "T", Company: "C", SourceURL: "https://x.io"}
+	}
+	with := func(f func(*api.IngestJobItem)) api.IngestJobItem { it := base(); f(&it); return it }
+	many := make([]string, 31)
+	for i := range many {
+		many[i] = strings.Repeat("s", i+1)
+	}
+	cases := map[string]api.IngestJobItem{
+		"stipend_tnd must be between 0 and 100000":    with(func(it *api.IngestJobItem) { it.StipendTND = &neg }),
+		"duration_months must be between 1 and 12":    with(func(it *api.IngestJobItem) { it.DurationMonths = &zero }),
+		"work_mode must be on_site, hybrid or remote": with(func(it *api.IngestJobItem) { it.WorkMode = "sometimes" }),
+		"starts_on must be YYYY-MM-DD":                with(func(it *api.IngestJobItem) { it.StartsOn = "03/02/2027" }),
+		"closes_on must be YYYY-MM-DD":                with(func(it *api.IngestJobItem) { it.ClosesOn = "soon" }),
+		"too many skills (max 30)":                    with(func(it *api.IngestJobItem) { it.Skills = many }),
+		"skill too long (max 50 characters)":          with(func(it *api.IngestJobItem) { it.Skills = []string{strings.Repeat("x", 51)} }),
+		"book_id must be a uuid":                      with(func(it *api.IngestJobItem) { it.BookID = "book-1" }),
+		"apply_email must be a plain email address":   with(func(it *api.IngestJobItem) { it.ApplyEmail = "RH <rh@x.io>" }),
+	}
+	for want, it := range cases {
+		repo := &mocks.JobRepository{UpsertFn: func(context.Context, *db.Job) (bool, bool, error) { return true, false, nil }}
+		res, apiErr := newSvc(repo).IngestJobs(context.Background(), api.IngestJobsRequest{Source: "s", Jobs: []api.IngestJobItem{it}})
+		require.Nil(t, apiErr, want)
+		require.Equal(t, 1, res.Rejected, want)
+		assert.Equal(t, want, res.Errors[0].Reason)
+		assert.Empty(t, repo.Upserted, want)
+	}
+}
+
+func TestListJobsPFEFilters(t *testing.T) {
+	repo := &mocks.JobRepository{SearchFn: func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) { return nil, 0, nil }}
+
+	_, apiErr := newSvc(repo).ListJobs(context.Background(), "u", api.ListJobsQuery{Paid: true, Flexible: true, EasyApply: true, PairOK: true})
+	require.Nil(t, apiErr)
+	assert.True(t, repo.Filter.Paid)
+	assert.True(t, repo.Filter.Flexible)
+	assert.True(t, repo.Filter.EasyApply)
+	assert.True(t, repo.Filter.PairOK)
+	require.NotNil(t, repo.Filter.OpenOn, "closed offers are hidden by default")
+	assert.Equal(t, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), *repo.Filter.OpenOn)
+
+	_, apiErr = newSvc(repo).ListJobs(context.Background(), "u", api.ListJobsQuery{IncludeClosed: true})
+	require.Nil(t, apiErr)
+	assert.Nil(t, repo.Filter.OpenOn)
+}

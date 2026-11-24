@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"strings"
@@ -28,7 +29,30 @@ const (
 	maxLocationLen   = 200
 	maxURLLen        = 2048
 	maxDescLen       = 100000
+	maxStipendTND    = 100000
+	maxSkills        = 30
+	maxSkillLen      = 50
+	maxEmailLen      = 254
 )
+
+// workModeAliases maps a normalised input to on_site|hybrid|remote (French and English).
+var workModeAliases = map[string]string{
+	"on_site": "on_site", "onsite": "on_site", "on_premise": "on_site", "office": "on_site",
+	"sur_place": "on_site", "presentiel": "on_site", "présentiel": "on_site",
+	"hybrid": "hybrid", "hybride": "hybrid",
+	"remote": "remote", "a_distance": "remote", "à_distance": "remote", "distanciel": "remote", "teletravail": "remote", "télétravail": "remote",
+}
+
+// NormalizeWorkMode returns on_site|hybrid|remote, "" for an empty input, or ok=false for an unknown value.
+func NormalizeWorkMode(s string) (string, bool) {
+	key := strings.ToLower(strings.TrimSpace(s))
+	if key == "" {
+		return "", true
+	}
+	key = strings.NewReplacer(" ", "_", "-", "_").Replace(key)
+	v, ok := workModeAliases[key]
+	return v, ok
+}
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
@@ -114,6 +138,10 @@ func (s *jobService) ListJobs(ctx context.Context, _ string, q api.ListJobsQuery
 		Query:        strings.TrimSpace(q.Q),
 		Location:     strings.TrimSpace(q.Location),
 		ContractType: q.ContractType,
+		Paid:         q.Paid,
+		Flexible:     q.Flexible,
+		EasyApply:    q.EasyApply,
+		PairOK:       q.PairOK,
 		Relevance:    q.Sort == "relevance",
 		Limit:        size,
 		Offset:       (page - 1) * size,
@@ -127,6 +155,10 @@ func (s *jobService) ListJobs(ctx context.Context, _ string, q api.ListJobsQuery
 			return nil, badRequest("posted_after must be YYYY-MM-DD")
 		}
 		f.PostedAfter = &d
+	}
+	if !q.IncludeClosed {
+		today := s.now().UTC().Truncate(24 * time.Hour)
+		f.OpenOn = &today
 	}
 	rows, total, err := s.repo.Search(ctx, f)
 	if err != nil {
@@ -201,7 +233,7 @@ func (s *jobService) validateIngestItem(source string, it api.IngestJobItem) (*d
 		}
 		postedAt = t
 	}
-	return &db.Job{
+	job := &db.Job{
 		Title:        title,
 		Company:      company,
 		Location:     location,
@@ -211,7 +243,88 @@ func (s *jobService) validateIngestItem(source string, it api.IngestJobItem) (*d
 		Description:  strings.TrimSpace(it.Description),
 		PostedAt:     postedAt.UTC(),
 		Hash:         JobHash(title, company, location),
-	}, ""
+	}
+	if reason := applyPFEFields(job, it); reason != "" {
+		return nil, reason
+	}
+	return job, ""
+}
+
+// applyPFEFields validates the optional PFE fields of an ingested item and copies them onto job.
+func applyPFEFields(job *db.Job, it api.IngestJobItem) string {
+	if it.StipendTND != nil {
+		if *it.StipendTND < 0 || *it.StipendTND > maxStipendTND {
+			return "stipend_tnd must be between 0 and 100000"
+		}
+		v := *it.StipendTND
+		job.StipendTND = &v
+	}
+	if it.DurationMonths != nil {
+		if *it.DurationMonths < 1 || *it.DurationMonths > 12 {
+			return "duration_months must be between 1 and 12"
+		}
+		v := *it.DurationMonths
+		job.DurationMonths = &v
+	}
+	mode, ok := NormalizeWorkMode(it.WorkMode)
+	if !ok {
+		return "work_mode must be on_site, hybrid or remote"
+	}
+	if mode != "" {
+		job.WorkMode = &mode
+	}
+	var err error
+	if job.StartsOn, err = parseDay(it.StartsOn); err != nil {
+		return "starts_on must be YYYY-MM-DD"
+	}
+	if job.ClosesOn, err = parseDay(it.ClosesOn); err != nil {
+		return "closes_on must be YYYY-MM-DD"
+	}
+	if len(it.Skills) > maxSkills {
+		return "too many skills (max 30)"
+	}
+	seen := map[string]bool{}
+	job.Skills = []string{}
+	for _, sk := range it.Skills {
+		sk = strings.TrimSpace(sk)
+		if sk == "" || seen[strings.ToLower(sk)] {
+			continue
+		}
+		if len([]rune(sk)) > maxSkillLen {
+			return "skill too long (max 50 characters)"
+		}
+		seen[strings.ToLower(sk)] = true
+		job.Skills = append(job.Skills, sk)
+	}
+	job.PairOK = it.PairOK
+	if id := strings.TrimSpace(it.BookID); id != "" {
+		if !uuidRe.MatchString(id) {
+			return "book_id must be a uuid"
+		}
+		id = strings.ToLower(id)
+		job.BookID = &id
+	}
+	if e := strings.TrimSpace(it.ApplyEmail); e != "" {
+		addr, err := mail.ParseAddress(e)
+		if err != nil || addr.Address != e || len(e) > maxEmailLen {
+			return "apply_email must be a plain email address"
+		}
+		job.ApplyEmail = &e
+	}
+	return ""
+}
+
+// parseDay parses an optional YYYY-MM-DD date ("" = nil).
+func parseDay(s string) (*time.Time, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil, nil
+	}
+	d, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 func (s *jobService) IngestJobs(ctx context.Context, req api.IngestJobsRequest) (*api.IngestJobsResponse, *models.ApiError) {

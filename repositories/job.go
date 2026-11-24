@@ -32,9 +32,11 @@ func NewJobRepository(store *Store) JobRepository {
 	return &jobRepository{store: store}
 }
 
-const summaryColumns = `id, title, company, location, contract_type, source_url, source, left(description, 300) AS snippet, posted_at`
+const summaryColumns = `id, title, company, location, contract_type, source_url, source, left(description, 300) AS snippet, posted_at,
+  stipend_tnd, duration_months, work_mode, closes_on, skills, pair_ok, book_id, apply_email IS NOT NULL AS easy_apply`
 
-const jobColumns = `id, title, company, location, contract_type, source_url, source, description, posted_at, hash, created_at, updated_at`
+const jobColumns = `id, title, company, location, contract_type, source_url, source, description, posted_at, hash,
+  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email, created_at, updated_at`
 
 // likeEscaper escapes ILIKE wildcards in user input.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -62,6 +64,21 @@ func (r *jobRepository) Search(ctx context.Context, f db.JobFilter) ([]*db.JobSu
 	}
 	if f.PostedAfter != nil {
 		conds = append(conds, "posted_at >= "+arg(*f.PostedAfter))
+	}
+	if f.Paid {
+		conds = append(conds, "stipend_tnd > 0")
+	}
+	if f.Flexible {
+		conds = append(conds, "work_mode IN ('hybrid', 'remote')")
+	}
+	if f.EasyApply {
+		conds = append(conds, "apply_email IS NOT NULL")
+	}
+	if f.PairOK {
+		conds = append(conds, "pair_ok")
+	}
+	if f.OpenOn != nil {
+		conds = append(conds, "(closes_on IS NULL OR closes_on >= "+arg(*f.OpenOn)+"::date)")
 	}
 	where := ""
 	if len(conds) > 0 {
@@ -106,15 +123,26 @@ func (r *jobRepository) Upsert(ctx context.Context, j *db.Job) (bool, bool, erro
 	defer cancel()
 	var inserted bool
 	err := r.store.Conn(ctx).QueryRow(ctx, `
-INSERT INTO jobs (title, company, location, contract_type, source_url, source, description, posted_at, hash)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO jobs (title, company, location, contract_type, source_url, source, description, posted_at, hash,
+  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 ON CONFLICT (hash) DO UPDATE SET
   posted_at = EXCLUDED.posted_at,
   description = EXCLUDED.description,
+  stipend_tnd = EXCLUDED.stipend_tnd,
+  duration_months = EXCLUDED.duration_months,
+  work_mode = EXCLUDED.work_mode,
+  starts_on = EXCLUDED.starts_on,
+  closes_on = EXCLUDED.closes_on,
+  skills = EXCLUDED.skills,
+  pair_ok = EXCLUDED.pair_ok,
+  book_id = EXCLUDED.book_id,
+  apply_email = EXCLUDED.apply_email,
   updated_at = now()
 WHERE EXCLUDED.posted_at > jobs.posted_at
 RETURNING (xmax = 0) AS inserted`,
 		j.Title, j.Company, j.Location, j.ContractType, j.SourceURL, j.Source, j.Description, j.PostedAt, j.Hash,
+		j.StipendTND, j.DurationMonths, j.WorkMode, j.StartsOn, j.ClosesOn, skillsOrEmpty(j.Skills), j.PairOK, j.BookID, j.ApplyEmail,
 	).Scan(&inserted)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -134,4 +162,12 @@ func (r *jobRepository) DeleteOlderThan(ctx context.Context, cutoff time.Time) (
 		return 0, MapError(err)
 	}
 	return tag.RowsAffected(), nil
+}
+
+// skillsOrEmpty keeps the NOT NULL skills column satisfied.
+func skillsOrEmpty(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

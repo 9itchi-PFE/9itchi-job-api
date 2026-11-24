@@ -164,3 +164,67 @@ func TestGetByIDAndDelete(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, total)
 }
+
+func TestPFEFieldsRoundTripAndFilters(t *testing.T) {
+	repo := NewJobRepository(newTestStore(t))
+	ctx := context.Background()
+	now := time.Now().UTC()
+	day := func(d int) *time.Time { t := now.AddDate(0, 0, d).Truncate(24 * time.Hour); return &t }
+	str := func(s string) *string { return &s }
+	num := func(n int) *int { return &n }
+
+	paid := job("Paid hybrid", "Novapay", "Sfax", "internship", "", now)
+	paid.StipendTND, paid.DurationMonths, paid.WorkMode = num(800), num(6), str("hybrid")
+	paid.StartsOn, paid.ClosesOn = day(60), day(3)
+	paid.Skills, paid.PairOK = []string{"C++", "Linux"}, true
+	paid.BookID, paid.ApplyEmail = str("123e4567-e89b-12d3-a456-426614174000"), str("rh@novapay.example")
+
+	unpaid := job("Unpaid on site", "Beta", "Tunis", "internship", "", now.Add(-time.Hour))
+	unpaid.StipendTND, unpaid.WorkMode = num(0), str("on_site")
+
+	closed := job("Closed remote", "Gamma", "Sousse", "internship", "", now.Add(-2*time.Hour))
+	closed.WorkMode, closed.ClosesOn = str("remote"), day(-1)
+
+	for _, j := range []*db.Job{paid, unpaid, closed} {
+		_, _, err := repo.Upsert(ctx, j)
+		require.NoError(t, err)
+	}
+
+	rows, total, err := repo.Search(ctx, db.JobFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, 3, total)
+	got := rows[0]
+	assert.Equal(t, "Paid hybrid", got.Title)
+	assert.Equal(t, 800, *got.StipendTND)
+	assert.Equal(t, 6, *got.DurationMonths)
+	assert.Equal(t, "hybrid", *got.WorkMode)
+	assert.Equal(t, []string{"C++", "Linux"}, got.Skills)
+	assert.True(t, got.PairOK)
+	assert.True(t, got.EasyApply)
+	assert.False(t, rows[1].EasyApply)
+	assert.Equal(t, []string{}, rows[1].Skills)
+
+	full, err := repo.GetByID(ctx, got.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "rh@novapay.example", *full.ApplyEmail)
+	assert.Equal(t, day(60).Format("2006-01-02"), full.StartsOn.Format("2006-01-02"))
+
+	count := func(f db.JobFilter) int {
+		f.Limit = 10
+		_, n, err := repo.Search(ctx, f)
+		require.NoError(t, err)
+		return n
+	}
+	today := now.Truncate(24 * time.Hour)
+	assert.Equal(t, 1, count(db.JobFilter{Paid: true}))
+	assert.Equal(t, 2, count(db.JobFilter{Flexible: true}))
+	assert.Equal(t, 1, count(db.JobFilter{EasyApply: true}))
+	assert.Equal(t, 1, count(db.JobFilter{PairOK: true}))
+	assert.Equal(t, 2, count(db.JobFilter{OpenOn: &today}), "the closed offer is hidden")
+	assert.Equal(t, 1, count(db.JobFilter{Flexible: true, OpenOn: &today}))
+
+	bad := job("Bad mode", "C", "L", "internship", "", now)
+	bad.WorkMode = str("sometimes")
+	_, _, err = repo.Upsert(ctx, bad)
+	assert.Error(t, err, "work_mode CHECK")
+}

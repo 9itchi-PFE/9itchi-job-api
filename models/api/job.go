@@ -4,26 +4,39 @@ import "time"
 
 // ListJobsQuery is the query string of GET /jobs.
 type ListJobsQuery struct {
-	Q            string `form:"q" binding:"omitempty,max=200"`
-	Location     string `form:"location" binding:"omitempty,max=200"`
-	ContractType string `form:"contract_type" binding:"omitempty,oneof=full_time part_time contract internship freelance other"`
-	PostedAfter  string `form:"posted_after" binding:"omitempty,datetime=2006-01-02"`
-	Sort         string `form:"sort" binding:"omitempty,oneof=date relevance"`
-	Page         int    `form:"page" binding:"omitempty,min=1"`
-	PageSize     int    `form:"page_size" binding:"omitempty,min=1,max=100"`
+	Q             string `form:"q" binding:"omitempty,max=200"`
+	Location      string `form:"location" binding:"omitempty,max=200"`
+	ContractType  string `form:"contract_type" binding:"omitempty,oneof=full_time part_time contract internship freelance other"`
+	PostedAfter   string `form:"posted_after" binding:"omitempty,datetime=2006-01-02"`
+	Paid          bool   `form:"paid"`
+	Flexible      bool   `form:"flexible"`
+	EasyApply     bool   `form:"easy_apply"`
+	PairOK        bool   `form:"pair_ok"`
+	IncludeClosed bool   `form:"include_closed"`
+	Sort          string `form:"sort" binding:"omitempty,oneof=date relevance"`
+	Page          int    `form:"page" binding:"omitempty,min=1"`
+	PageSize      int    `form:"page_size" binding:"omitempty,min=1,max=100"`
 }
 
 // JobSummaryResponse is a list item (snippet only, no full description).
 type JobSummaryResponse struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Company      string    `json:"company"`
-	Location     string    `json:"location"`
-	ContractType string    `json:"contract_type"`
-	SourceURL    string    `json:"source_url"`
-	Source       string    `json:"source"`
-	Snippet      string    `json:"snippet"`
-	PostedAt     time.Time `json:"posted_at"`
+	ID             string    `json:"id"`
+	Title          string    `json:"title"`
+	Company        string    `json:"company"`
+	Location       string    `json:"location"`
+	ContractType   string    `json:"contract_type"`
+	SourceURL      string    `json:"source_url"`
+	Source         string    `json:"source"`
+	Snippet        string    `json:"snippet"`
+	PostedAt       time.Time `json:"posted_at"`
+	StipendTND     *int      `json:"stipend_tnd"`
+	DurationMonths *int      `json:"duration_months"`
+	WorkMode       *string   `json:"work_mode"`
+	ClosesOn       *string   `json:"closes_on"`
+	Skills         []string  `json:"skills"`
+	PairOK         bool      `json:"pair_ok"`
+	BookID         *string   `json:"book_id"`
+	EasyApply      bool      `json:"easy_apply"`
 }
 
 // JobListResponse is the paginated result of GET /jobs.
@@ -36,17 +49,26 @@ type JobListResponse struct {
 
 // JobResponse is the full job of GET /jobs/:id.
 type JobResponse struct {
-	ID           string    `json:"id"`
-	Title        string    `json:"title"`
-	Company      string    `json:"company"`
-	Location     string    `json:"location"`
-	ContractType string    `json:"contract_type"`
-	SourceURL    string    `json:"source_url"`
-	Source       string    `json:"source"`
-	Description  string    `json:"description"`
-	PostedAt     time.Time `json:"posted_at"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID             string    `json:"id"`
+	Title          string    `json:"title"`
+	Company        string    `json:"company"`
+	Location       string    `json:"location"`
+	ContractType   string    `json:"contract_type"`
+	SourceURL      string    `json:"source_url"`
+	Source         string    `json:"source"`
+	Description    string    `json:"description"`
+	PostedAt       time.Time `json:"posted_at"`
+	StipendTND     *int      `json:"stipend_tnd"`
+	DurationMonths *int      `json:"duration_months"`
+	WorkMode       *string   `json:"work_mode"`
+	ClosesOn       *string   `json:"closes_on"`
+	Skills         []string  `json:"skills"`
+	PairOK         bool      `json:"pair_ok"`
+	BookID         *string   `json:"book_id"`
+	EasyApply      bool      `json:"easy_apply"`
+	StartsOn       *string   `json:"starts_on"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // IngestJobItem is one pushed job. Items are validated individually by the service so one bad item does not fail the batch.
@@ -58,6 +80,16 @@ type IngestJobItem struct {
 	SourceURL    string `json:"source_url"`
 	Description  string `json:"description"`
 	PostedAt     string `json:"posted_at"` // RFC3339 or YYYY-MM-DD, optional
+	// PFE fields, all optional.
+	StipendTND     *int     `json:"stipend_tnd"`     // monthly stipend in TND, 0 = unpaid
+	DurationMonths *int     `json:"duration_months"` // 1 to 12
+	WorkMode       string   `json:"work_mode"`       // on_site|hybrid|remote, aliases accepted (sur place, hybride, à distance...)
+	StartsOn       string   `json:"starts_on"`       // YYYY-MM-DD
+	ClosesOn       string   `json:"closes_on"`       // YYYY-MM-DD
+	Skills         []string `json:"skills"`          // up to 30, each up to 50 characters
+	PairOK         bool     `json:"pair_ok"`         // open to a pair of students (binome)
+	BookID         string   `json:"book_id"`         // PFE book uuid
+	ApplyEmail     string   `json:"apply_email"`     // enables 1-click apply
 }
 
 // IngestJobsRequest is the validated body of POST /internal/jobs/ingest.
