@@ -11,6 +11,7 @@ import (
 type Services struct {
 	Job         JobService
 	Preferences PreferencesService
+	Book        BookService
 	Clients     *Clients
 }
 
@@ -22,7 +23,8 @@ type Clients struct {
 
 func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Services {
 	return &Services{
-		Job:         NewJobService(repos.Job),
+		Job:         NewJobService(repos.Job, repos.Prefs, repos.Book),
+		Book:        NewBookService(repos.Book, repos.Job, repos.Prefs),
 		Preferences: NewPreferencesService(repos.Prefs, repos.Job),
 		Clients: &Clients{
 			Ai:      ai.New(config.AiAPIURL, config.InternalAPIKey),

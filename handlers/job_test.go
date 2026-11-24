@@ -20,6 +20,10 @@ type mockJobService struct {
 	ingest   api.IngestJobsRequest
 	days     int
 	cleanErr *models.ApiError
+
+	similarLimit int
+	saved        []string
+	unsaved      []string
 }
 
 func (m *mockJobService) ListJobs(_ context.Context, _ string, q api.ListJobsQuery) (*api.JobListResponse, *models.ApiError) {
@@ -39,6 +43,31 @@ func (m *mockJobService) GetJob(_ context.Context, _ string, id string) (*api.Jo
 		return nil, &models.ApiError{Code: 404, Error: assert.AnError}
 	}
 	return &api.JobResponse{ID: id, Description: "full"}, nil
+}
+
+func (m *mockJobService) Counts(context.Context, string) (*api.JobCountsResponse, *models.ApiError) {
+	return &api.JobCountsResponse{Open: 214, ForYou: 38, Saved: 1, NewToday: 6}, nil
+}
+
+func (m *mockJobService) Similar(_ context.Context, _, id string, limit int) (*api.JobListResponse, *models.ApiError) {
+	m.similarLimit = limit
+	if id == "missing" {
+		return nil, &models.ApiError{Code: 404, Error: assert.AnError}
+	}
+	return &api.JobListResponse{Items: []api.JobSummaryResponse{{ID: "2"}}, Total: 1, Page: 1, PageSize: limit}, nil
+}
+
+func (m *mockJobService) Save(_ context.Context, _, id string) *models.ApiError {
+	m.saved = append(m.saved, id)
+	if id == "missing" {
+		return &models.ApiError{Code: 404, Error: assert.AnError}
+	}
+	return nil
+}
+
+func (m *mockJobService) Unsave(_ context.Context, _, id string) *models.ApiError {
+	m.unsaved = append(m.unsaved, id)
+	return nil
 }
 
 func (m *mockJobService) IngestJobs(_ context.Context, r api.IngestJobsRequest) (*api.IngestJobsResponse, *models.ApiError) {
@@ -140,4 +169,50 @@ func TestListJobsHandlerPFEFilters(t *testing.T) {
 
 	w = do(ListJobs(&mockJobService{}), http.MethodGet, "/jobs?paid=maybe", "/jobs", "")
 	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestListJobsHandlerSprint3Query(t *testing.T) {
+	m := &mockJobService{}
+	w := do(ListJobs(m), http.MethodGet, "/jobs?tab=for_you&skill=C%2B%2B&skill=Linux&sort=match&topic=web&duration_months=6&start_month=2027-02&work_mode=remote", "/jobs", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "for_you", m.listQ.Tab)
+	assert.Equal(t, []string{"C++", "Linux"}, m.listQ.Skill)
+	assert.Equal(t, "match", m.listQ.Sort)
+	assert.Equal(t, 6, m.listQ.DurationMonths)
+
+	for _, q := range []string{"tab=mine", "topic=ai", "duration_months=13", "start_month=2027-13", "work_mode=x", "book_id=abc", "sort=closest"} {
+		w := do(ListJobs(&mockJobService{}), http.MethodGet, "/jobs?"+q, "/jobs", "")
+		assert.Equal(t, http.StatusBadRequest, w.Code, q)
+	}
+}
+
+func TestJobCountsHandler(t *testing.T) {
+	w := do(JobCounts(&mockJobService{}), http.MethodGet, "/jobs/counts", "/jobs/counts", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"open":214,"for_you":38,"saved":1,"new_today":6}`, w.Body.String())
+}
+
+func TestSimilarJobsHandler(t *testing.T) {
+	m := &mockJobService{}
+	w := do(SimilarJobs(m), http.MethodGet, "/jobs/abc/similar?limit=4", "/jobs/:id/similar", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, 4, m.similarLimit)
+
+	w = do(SimilarJobs(m), http.MethodGet, "/jobs/abc/similar?limit=40", "/jobs/:id/similar", "")
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	w = do(SimilarJobs(m), http.MethodGet, "/jobs/missing/similar", "/jobs/:id/similar", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestSaveJobHandlers(t *testing.T) {
+	m := &mockJobService{}
+	w := do(SaveJob(m), http.MethodPut, "/jobs/abc/save", "/jobs/:id/save", "")
+	assert.Equal(t, http.StatusNoContent, w.Code)
+	w = do(SaveJob(m), http.MethodPut, "/jobs/missing/save", "/jobs/:id/save", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Contains(t, w.Body.String(), `"error"`)
+	w = do(UnsaveJob(m), http.MethodDelete, "/jobs/abc/save", "/jobs/:id/save", "")
+	assert.Equal(t, http.StatusNoContent, w.Code)
+	assert.Equal(t, []string{"abc", "missing"}, m.saved)
+	assert.Equal(t, []string{"abc"}, m.unsaved)
 }

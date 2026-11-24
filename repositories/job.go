@@ -14,8 +14,15 @@ import (
 
 // JobRepository is the only layer that touches PostgreSQL for job data.
 type JobRepository interface {
-	// Search returns one page of summaries plus the total matching count.
+	// Search returns one page of summaries plus the total matching count (Limit 0: the count only).
 	Search(ctx context.Context, f db.JobFilter) ([]*db.JobSummary, int, error)
+	// CountByBook counts the offers matching f in each PFE book (books with none are absent).
+	CountByBook(ctx context.Context, f db.JobFilter) (map[string]int, error)
+	// Save keeps an offer for a user (idempotent); false when the offer does not exist.
+	Save(ctx context.Context, userID, jobID string) (bool, error)
+	// Unsave forgets a saved offer (idempotent).
+	Unsave(ctx context.Context, userID, jobID string) error
+	IsSaved(ctx context.Context, userID, jobID string) (bool, error)
 	GetByID(ctx context.Context, id string) (*db.Job, error)
 	// Upsert inserts a job or, on hash conflict, refreshes posted_at/description only if the new posted_at is newer.
 	// Both flags false means a duplicate that was not newer.
@@ -33,95 +40,142 @@ func NewJobRepository(store *Store) JobRepository {
 }
 
 const summaryColumns = `id, title, company, location, contract_type, source_url, source, left(description, 300) AS snippet, posted_at,
-  stipend_tnd, duration_months, work_mode, closes_on, skills, pair_ok, book_id, apply_email IS NOT NULL AS easy_apply`
+  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email IS NOT NULL AS easy_apply,
+  ref, pdf_page, places, topic`
 
 const jobColumns = `id, title, company, location, contract_type, source_url, source, description, posted_at, hash,
-  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email, created_at, updated_at`
+  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, ref, pdf_page, places, topic, apply_email,
+  created_at, updated_at`
 
 // likeEscaper escapes ILIKE wildcards in user input.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-func (r *jobRepository) Search(ctx context.Context, f db.JobFilter) ([]*db.JobSummary, int, error) {
-	ctx, cancel := QueryTimeout(ctx)
-	defer cancel()
+// query collects the conditions and arguments of one statement.
+type query struct {
+	conds []string
+	args  []any
+}
 
-	var conds []string
-	var args []any
-	arg := func(v any) string {
-		args = append(args, v)
-		return fmt.Sprintf("$%d", len(args))
+func (q *query) arg(v any) string {
+	q.args = append(q.args, v)
+	return fmt.Sprintf("$%d", len(q.args))
+}
+
+func (q *query) where() string {
+	if len(q.conds) == 0 {
+		return ""
 	}
+	return " WHERE " + strings.Join(q.conds, " AND ")
+}
+
+// filterJobs turns a filter into conditions on table jobs. It returns the placeholder of the text query ("" when none).
+func filterJobs(q *query, f db.JobFilter) string {
 	qParam := ""
 	if f.Query != "" {
-		qParam = arg(f.Query)
-		conds = append(conds, "search @@ websearch_to_tsquery('simple', "+qParam+")")
+		// Words of the title, company or description, or a skill named exactly (« React », « C++ »).
+		qParam = q.arg(f.Query)
+		q.conds = append(q.conds, "(search @@ websearch_to_tsquery('simple', "+qParam+") OR EXISTS (SELECT 1 FROM unnest(skills) sk WHERE lower(sk) = lower("+qParam+")))")
 	}
 	if f.Location != "" {
-		conds = append(conds, "location ILIKE '%' || "+arg(likeEscaper.Replace(f.Location))+" || '%'")
+		q.conds = append(q.conds, "location ILIKE '%' || "+q.arg(likeEscaper.Replace(f.Location))+" || '%'")
 	}
 	if f.ContractType != "" {
-		conds = append(conds, "contract_type = "+arg(f.ContractType))
+		q.conds = append(q.conds, "contract_type = "+q.arg(f.ContractType))
 	}
 	if f.PostedAfter != nil {
-		conds = append(conds, "posted_at >= "+arg(*f.PostedAfter))
+		q.conds = append(q.conds, "posted_at >= "+q.arg(*f.PostedAfter))
 	}
 	if f.Paid {
-		conds = append(conds, "stipend_tnd > 0")
+		q.conds = append(q.conds, "stipend_tnd > 0")
 	}
 	if f.Flexible {
-		conds = append(conds, "work_mode IN ('hybrid', 'remote')")
+		q.conds = append(q.conds, "work_mode IN ('hybrid', 'remote')")
 	}
 	if f.EasyApply {
-		conds = append(conds, "apply_email IS NOT NULL")
+		q.conds = append(q.conds, "apply_email IS NOT NULL")
 	}
 	if f.PairOK {
-		conds = append(conds, "pair_ok")
+		q.conds = append(q.conds, "pair_ok")
 	}
 	if len(f.Skills) > 0 {
-		conds = append(conds, "(cardinality(skills) = 0 OR skills && "+arg(f.Skills)+"::text[])")
+		q.conds = append(q.conds, "(cardinality(skills) = 0 OR skills && "+q.arg(f.Skills)+"::text[])")
 	}
 	if len(f.Places) > 0 {
 		patterns := make([]string, len(f.Places))
 		for i, p := range f.Places {
 			patterns[i] = "%" + likeEscaper.Replace(p) + "%"
 		}
-		place := "location ILIKE ANY(" + arg(patterns) + "::text[])"
+		place := "location ILIKE ANY(" + q.arg(patterns) + "::text[])"
 		if f.AnyRemote {
 			place = "(" + place + " OR work_mode = 'remote')"
 		}
-		conds = append(conds, place)
+		q.conds = append(q.conds, place)
 	} else if f.AnyRemote {
-		conds = append(conds, "work_mode = 'remote'")
+		q.conds = append(q.conds, "work_mode = 'remote'")
 	}
 	if f.WorkMode != "" {
-		conds = append(conds, "(work_mode IS NULL OR work_mode = "+arg(f.WorkMode)+")")
+		q.conds = append(q.conds, "(work_mode IS NULL OR work_mode = "+q.arg(f.WorkMode)+")")
 	}
 	if f.Duration > 0 {
-		conds = append(conds, "(duration_months IS NULL OR duration_months = "+arg(f.Duration)+")")
+		q.conds = append(q.conds, "(duration_months IS NULL OR duration_months = "+q.arg(f.Duration)+")")
 	}
 	if f.StartMonth != nil {
-		conds = append(conds, "(starts_on IS NULL OR date_trunc('month', starts_on) = "+arg(*f.StartMonth)+"::date)")
+		q.conds = append(q.conds, "(starts_on IS NULL OR date_trunc('month', starts_on) = "+q.arg(*f.StartMonth)+"::date)")
+	}
+	if len(f.Topics) > 0 {
+		q.conds = append(q.conds, "(topic IS NULL OR topic = ANY("+q.arg(f.Topics)+"::text[]))")
+	}
+	if f.BookID != "" {
+		q.conds = append(q.conds, "book_id = "+q.arg(f.BookID))
+	}
+	if f.ExcludeID != "" {
+		q.conds = append(q.conds, "id <> "+q.arg(f.ExcludeID))
 	}
 	if f.OpenOn != nil {
-		conds = append(conds, "(closes_on IS NULL OR closes_on >= "+arg(*f.OpenOn)+"::date)")
+		q.conds = append(q.conds, "(closes_on IS NULL OR closes_on >= "+q.arg(*f.OpenOn)+"::date)")
 	}
-	where := ""
-	if len(conds) > 0 {
-		where = " WHERE " + strings.Join(conds, " AND ")
+	if f.SavedOnly && f.UserID != "" {
+		q.conds = append(q.conds, "EXISTS (SELECT 1 FROM saved_jobs s WHERE s.job_id = jobs.id AND s.user_id = "+q.arg(f.UserID)+")")
 	}
+	return qParam
+}
+
+func (r *jobRepository) Search(ctx context.Context, f db.JobFilter) ([]*db.JobSummary, int, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+
+	q := &query{}
+	qParam := filterJobs(q, f)
+	where := q.where()
 
 	var total int
-	if err := r.store.Conn(ctx).QueryRow(ctx, "SELECT count(*) FROM jobs"+where, args...).Scan(&total); err != nil {
+	if err := r.store.Conn(ctx).QueryRow(ctx, "SELECT count(*) FROM jobs"+where, q.args...).Scan(&total); err != nil {
 		return nil, 0, MapError(err)
 	}
-
-	order := "posted_at DESC, id"
-	if f.Relevance && qParam != "" {
-		order = "ts_rank(search, websearch_to_tsquery('simple', " + qParam + ")) DESC, posted_at DESC, id"
+	if f.Limit <= 0 {
+		return []*db.JobSummary{}, total, nil
 	}
-	query := "SELECT " + summaryColumns + " FROM jobs" + where +
-		" ORDER BY " + order + " LIMIT " + arg(f.Limit) + " OFFSET " + arg(f.Offset)
-	rows, err := r.store.Conn(ctx).Query(ctx, query, args...)
+
+	saved := "false AS saved"
+	if f.UserID != "" {
+		saved = "EXISTS (SELECT 1 FROM saved_jobs s WHERE s.job_id = jobs.id AND s.user_id = " + q.arg(f.UserID) + ") AS saved"
+	}
+	order := "posted_at DESC, id"
+	switch {
+	case f.Order == db.OrderRelevance && qParam != "":
+		order = "ts_rank(search, websearch_to_tsquery('simple', " + qParam + ")) DESC, posted_at DESC, id"
+	case f.Order == db.OrderBook:
+		order = "pdf_page ASC NULLS LAST, ref ASC NULLS LAST, title, id"
+	case f.Order == db.OrderClosing:
+		order = "closes_on ASC NULLS LAST, posted_at DESC, id"
+	case f.Order == db.OrderMatch && len(f.MatchSkills) > 0:
+		m := q.arg(f.MatchSkills)
+		order = "(SELECT count(*) FROM unnest(skills) sk WHERE lower(sk) = ANY(" + m + "::text[]))::float8 / greatest(cardinality(skills), 1) DESC," +
+			" closes_on ASC NULLS LAST, posted_at DESC, id"
+	}
+	stmt := "SELECT " + summaryColumns + ", " + saved + " FROM jobs" + where +
+		" ORDER BY " + order + " LIMIT " + q.arg(f.Limit) + " OFFSET " + q.arg(f.Offset)
+	rows, err := r.store.Conn(ctx).Query(ctx, stmt, q.args...)
 	if err != nil {
 		return nil, 0, MapError(err)
 	}
@@ -130,6 +184,55 @@ func (r *jobRepository) Search(ctx context.Context, f db.JobFilter) ([]*db.JobSu
 		return nil, 0, MapError(err)
 	}
 	return items, total, nil
+}
+
+func (r *jobRepository) CountByBook(ctx context.Context, f db.JobFilter) (map[string]int, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	q := &query{}
+	filterJobs(q, f)
+	q.conds = append(q.conds, "book_id IS NOT NULL")
+	rows, err := r.store.Conn(ctx).Query(ctx, "SELECT book_id::text, count(*) FROM jobs"+q.where()+" GROUP BY book_id", q.args...)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, MapError(err)
+		}
+		out[id] = n
+	}
+	return out, MapError(rows.Err())
+}
+
+func (r *jobRepository) Save(ctx context.Context, userID, jobID string) (bool, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	var found bool
+	err := r.store.Conn(ctx).QueryRow(ctx, `
+WITH j AS (SELECT id FROM jobs WHERE id = $2),
+ins AS (INSERT INTO saved_jobs (user_id, job_id) SELECT $1, id FROM j ON CONFLICT DO NOTHING)
+SELECT EXISTS (SELECT 1 FROM j)`, userID, jobID).Scan(&found)
+	return found, MapError(err)
+}
+
+func (r *jobRepository) Unsave(ctx context.Context, userID, jobID string) error {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	_, err := r.store.Conn(ctx).Exec(ctx, `DELETE FROM saved_jobs WHERE user_id = $1 AND job_id = $2`, userID, jobID)
+	return MapError(err)
+}
+
+func (r *jobRepository) IsSaved(ctx context.Context, userID, jobID string) (bool, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	var saved bool
+	err := r.store.Conn(ctx).QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM saved_jobs WHERE user_id = $1 AND job_id = $2)`, userID, jobID).Scan(&saved)
+	return saved, MapError(err)
 }
 
 func (r *jobRepository) GetByID(ctx context.Context, id string) (*db.Job, error) {
@@ -149,8 +252,8 @@ func (r *jobRepository) Upsert(ctx context.Context, j *db.Job) (bool, bool, erro
 	var inserted bool
 	err := r.store.Conn(ctx).QueryRow(ctx, `
 INSERT INTO jobs (title, company, location, contract_type, source_url, source, description, posted_at, hash,
-  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+  stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email, ref, pdf_page, places, topic)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 ON CONFLICT (hash) DO UPDATE SET
   posted_at = EXCLUDED.posted_at,
   description = EXCLUDED.description,
@@ -163,11 +266,16 @@ ON CONFLICT (hash) DO UPDATE SET
   pair_ok = EXCLUDED.pair_ok,
   book_id = EXCLUDED.book_id,
   apply_email = EXCLUDED.apply_email,
+  ref = EXCLUDED.ref,
+  pdf_page = EXCLUDED.pdf_page,
+  places = EXCLUDED.places,
+  topic = EXCLUDED.topic,
   updated_at = now()
 WHERE EXCLUDED.posted_at > jobs.posted_at
 RETURNING (xmax = 0) AS inserted`,
 		j.Title, j.Company, j.Location, j.ContractType, j.SourceURL, j.Source, j.Description, j.PostedAt, j.Hash,
 		j.StipendTND, j.DurationMonths, j.WorkMode, j.StartsOn, j.ClosesOn, skillsOrEmpty(j.Skills), j.PairOK, j.BookID, j.ApplyEmail,
+		j.Ref, j.PdfPage, j.Places, j.Topic,
 	).Scan(&inserted)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
