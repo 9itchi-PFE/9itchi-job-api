@@ -14,21 +14,40 @@ type Job struct {
 	Description  string    `db:"description" json:"description"`
 	PostedAt     time.Time `db:"posted_at" json:"posted_at"`
 	Hash         string    `db:"hash" json:"hash"`
-	CreatedAt    time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
+	// PFE fields (nil = unknown).
+	StipendTND     *int       `db:"stipend_tnd" json:"stipend_tnd"`
+	DurationMonths *int       `db:"duration_months" json:"duration_months"`
+	WorkMode       *string    `db:"work_mode" json:"work_mode"`
+	StartsOn       *time.Time `db:"starts_on" json:"starts_on"`
+	ClosesOn       *time.Time `db:"closes_on" json:"closes_on"`
+	Skills         []string   `db:"skills" json:"skills"`
+	PairOK         bool       `db:"pair_ok" json:"pair_ok"`
+	BookID         *string    `db:"book_id" json:"book_id"`
+	// ApplyEmail is where 1-click applications are sent; never exposed in public responses.
+	ApplyEmail *string   `db:"apply_email" json:"-"`
+	CreatedAt  time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt  time.Time `db:"updated_at" json:"updated_at"`
 }
 
 // JobSummary is a list row: a 300-char snippet instead of the full description.
 type JobSummary struct {
-	ID           string    `db:"id"`
-	Title        string    `db:"title"`
-	Company      string    `db:"company"`
-	Location     string    `db:"location"`
-	ContractType string    `db:"contract_type"`
-	SourceURL    string    `db:"source_url"`
-	Source       string    `db:"source"`
-	Snippet      string    `db:"snippet"`
-	PostedAt     time.Time `db:"posted_at"`
+	ID             string     `db:"id"`
+	Title          string     `db:"title"`
+	Company        string     `db:"company"`
+	Location       string     `db:"location"`
+	ContractType   string     `db:"contract_type"`
+	SourceURL      string     `db:"source_url"`
+	Source         string     `db:"source"`
+	Snippet        string     `db:"snippet"`
+	PostedAt       time.Time  `db:"posted_at"`
+	StipendTND     *int       `db:"stipend_tnd"`
+	DurationMonths *int       `db:"duration_months"`
+	WorkMode       *string    `db:"work_mode"`
+	ClosesOn       *time.Time `db:"closes_on"`
+	Skills         []string   `db:"skills"`
+	PairOK         bool       `db:"pair_ok"`
+	BookID         *string    `db:"book_id"`
+	EasyApply      bool       `db:"easy_apply"`
 }
 
 // JobFilter holds validated search criteria for the repository.
@@ -37,7 +56,15 @@ type JobFilter struct {
 	Location     string
 	ContractType string
 	PostedAfter  *time.Time
-	Relevance    bool
-	Limit        int
-	Offset       int
+	// Paid keeps offers with a stipend above 0; Flexible keeps hybrid and remote offers;
+	// EasyApply keeps offers with an apply email; PairOK keeps offers open to pairs.
+	Paid      bool
+	Flexible  bool
+	EasyApply bool
+	PairOK    bool
+	// OpenOn hides offers whose closing date is before this day (nil = keep closed offers).
+	OpenOn    *time.Time
+	Relevance bool
+	Limit     int
+	Offset    int
 }
