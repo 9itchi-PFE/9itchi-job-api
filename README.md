@@ -23,6 +23,18 @@ Port `8084`, health `/health`.
 | POST | `/internal/jobs/ingest` | internal (`x-api-key`) | IngestJobs |
 | DELETE | `/internal/jobs/expired` | internal (`x-api-key`) | CleanupExpired |
 | POST | `/internal/books` | internal (`x-api-key`) | CreateBook (201) |
+| POST | `/internal/sources/run-due` | internal (`x-api-key`) | RunDueSources (202) |
+| GET | `/admin/sources` | admin | ListSources |
+| POST | `/admin/sources` | admin | CreateSource (201) |
+| PATCH | `/admin/sources/:id` | admin | UpdateSource |
+| DELETE | `/admin/sources/:id` | admin | DeleteSource (204) |
+| POST | `/admin/sources/:id/run` | admin | RunSource (202) |
+| GET | `/admin/jobs?tab=pending\|expired\|hidden` | admin | ListReview |
+| POST | `/admin/jobs/import` | admin | ImportPost (201) |
+| GET | `/admin/jobs/:id` | admin | GetReview |
+| PATCH | `/admin/jobs/:id` | admin | EditReview |
+| POST | `/admin/jobs/:id/publish` | admin | PublishJob |
+| POST | `/admin/jobs/:id/hide` | admin | HideJob |
 
 ### GET /jobs
 
@@ -108,3 +120,19 @@ go test -tags integration -count=1 ./repositories/...
 - PFE books (`pfe_books`): one document where a company publishes all its topics. `POST /internal/books` adds one (`pdf_url` must be https); its topics are then pushed to `/internal/jobs/ingest` with `book_id`, `ref`, `pdf_page`, `places` and `topic`. An unknown `book_id` rejects the item. `GET /books` lists books newest first with `open_jobs` and `for_you`; `GET /books/:id` adds every topic, closed ones included, in PDF page order.
 
 Migration `0004` adds `pfe_books`, `saved_jobs` and the topic columns, and makes `jobs.book_id` a foreign key (book ids stored before it are cleared: no book existed).
+
+## Collection and review (sprint 3)
+
+**Nothing reaches students without an admin's check.** Every offer has a `review_status` (`pending`, `published`, `hidden`) and an `origin` (`site` collected from a careers page, `link` pasted by an admin, `book`, `feed`). Student endpoints only return published offers. New offers start `pending`; `POST /internal/jobs/ingest` takes `"publish": true` for data already checked. Offers stored before migration `0005` stay published.
+
+**Sources** (`job_sources`) are company careers pages. The collector reads, in this order of preference:
+- the public feed of the company's applicant tracking system: Lever (`api.lever.co`, `api.eu.lever.co`), Greenhouse (`boards-api.greenhouse.io`), Recruitee (`{board}.recruitee.com/api/offers/`), Workable (`apply.workable.com/api/v1/widget/accounts/{board}`), SmartRecruiters (`api.smartrecruiters.com`);
+- otherwise the page itself: its schema.org `JobPosting` data (what Google Jobs reads), else the offer pages it links to on the same site. Pages are read only where `robots.txt` allows (our group `9itchibot`, else `*`; an unreadable robots.txt allows nothing), at most 40 pages per run, one per second.
+
+The kind and board are guessed from the URL (`jobs.eu.lever.co/instadeep` gives `lever_eu`, `instadeep`). `places` keeps postings located in Tunisia on boards shared with other countries. A run keeps internships (PFE, stage, intern, fin d'études...), skips offers already stored (same URL), asks ai-api (`POST /ai/jobs/extract`) for the PFE fields and keeps only final-year internships, then stores them pending, at most 60 AI calls per run. If ai-api is down, offers are stored as found for the admin to complete. Runs go on in the background (`202`); `state`, `last_found`, `last_new` and `last_error` show the result. schedule-api calls `POST /internal/sources/run-due` (each source has `every_hours`, default 24). Migration `0006` adds the first eight companies.
+
+**LinkedIn** is not scraped (its terms forbid it). An admin pastes a post and its link into `POST /admin/jobs/import`; ai-api reads it and the offer waits in the queue.
+
+**Review** (`GET /admin/jobs/:id`) shows four automatic checks: the company is a known source or PFE book company, the deadline has not passed, the subject is at least two sentences with skills, the start date is given.
+
+`COLLECTOR_USER_AGENT` (default `9itchiBot/1.0 (+https://9itchi.tn/bot)`) identifies the collector to the sites it reads.

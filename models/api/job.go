@@ -137,6 +137,9 @@ type IngestJobItem struct {
 type IngestJobsRequest struct {
 	Source string          `json:"source" binding:"required,max=100"`
 	Jobs   []IngestJobItem `json:"jobs" binding:"required,max=500"`
+	// Publish shows new offers to students at once (already checked, e.g. a PFE book an admin imported);
+	// otherwise they wait in the review queue.
+	Publish bool `json:"publish"`
 }
 
 // IngestError reports why the job at Index was rejected.

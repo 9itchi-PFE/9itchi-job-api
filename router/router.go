@@ -40,6 +40,23 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		userGroup.GET("/books/:id", handlers.GetBook(services.Book))
 	}
 
+	// admin endpoints
+	adminGroup := r.Group("/admin")
+	adminGroup.Use(AuthMiddleware(), RequireRole("admin"))
+	{
+		adminGroup.GET("/sources", handlers.ListSources(services.Collect))
+		adminGroup.POST("/sources", handlers.CreateSource(services.Collect))
+		adminGroup.PATCH("/sources/:id", handlers.UpdateSource(services.Collect))
+		adminGroup.DELETE("/sources/:id", handlers.DeleteSource(services.Collect))
+		adminGroup.POST("/sources/:id/run", handlers.RunSource(services.Collect))
+		adminGroup.GET("/jobs", handlers.ListReview(services.Review))
+		adminGroup.POST("/jobs/import", handlers.ImportPost(services.Review))
+		adminGroup.GET("/jobs/:id", handlers.GetReview(services.Review))
+		adminGroup.PATCH("/jobs/:id", handlers.EditReview(services.Review))
+		adminGroup.POST("/jobs/:id/publish", handlers.PublishJob(services.Review))
+		adminGroup.POST("/jobs/:id/hide", handlers.HideJob(services.Review))
+	}
+
 	// internal endpoints
 	internalGroup := r.Group("/")
 	internalGroup.Use(InternalAPIKeyMiddleware())
@@ -47,6 +64,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		internalGroup.POST("/internal/jobs/ingest", handlers.IngestJobs(services.Job))
 		internalGroup.DELETE("/internal/jobs/expired", handlers.CleanupExpired(services.Job))
 		internalGroup.POST("/internal/books", handlers.CreateBook(services.Book))
+		internalGroup.POST("/internal/sources/run-due", handlers.RunDueSources(services.Collect))
 	}
 
 	// Fallback
