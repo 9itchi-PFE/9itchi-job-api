@@ -117,7 +117,7 @@ func TestSearchFTSRanking(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	rows, total, err := repo.Search(ctx, db.JobFilter{Query: "golang", Relevance: true, Limit: 10})
+	rows, total, err := repo.Search(ctx, db.JobFilter{Query: "golang", Order: db.OrderRelevance, Limit: 10})
 	require.NoError(t, err)
 	require.Equal(t, 2, total)
 	assert.Equal(t, "Golang Engineer", rows[0].Title)
@@ -166,9 +166,12 @@ func TestGetByIDAndDelete(t *testing.T) {
 }
 
 func TestPFEFieldsRoundTripAndFilters(t *testing.T) {
-	repo := NewJobRepository(newTestStore(t))
+	store := newTestStore(t)
+	repo := NewJobRepository(store)
 	ctx := context.Background()
 	now := time.Now().UTC()
+	book, err := NewBookRepository(store).Create(ctx, &db.Book{Company: "Novapay", Title: "PFE 2027", Year: 2027, PublishedOn: now})
+	require.NoError(t, err)
 	day := func(d int) *time.Time { t := now.AddDate(0, 0, d).Truncate(24 * time.Hour); return &t }
 	str := func(s string) *string { return &s }
 	num := func(n int) *int { return &n }
@@ -177,7 +180,7 @@ func TestPFEFieldsRoundTripAndFilters(t *testing.T) {
 	paid.StipendTND, paid.DurationMonths, paid.WorkMode = num(800), num(6), str("hybrid")
 	paid.StartsOn, paid.ClosesOn = day(60), day(3)
 	paid.Skills, paid.PairOK = []string{"C++", "Linux"}, true
-	paid.BookID, paid.ApplyEmail = str("123e4567-e89b-12d3-a456-426614174000"), str("rh@novapay.example")
+	paid.BookID, paid.ApplyEmail = &book.ID, str("rh@novapay.example")
 
 	unpaid := job("Unpaid on site", "Beta", "Tunis", "internship", "", now.Add(-time.Hour))
 	unpaid.StipendTND, unpaid.WorkMode = num(0), str("on_site")

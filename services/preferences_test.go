@@ -94,7 +94,9 @@ func TestPreviewBuildsTheFilter(t *testing.T) {
 	assert.False(t, jobs.Filter.Paid)
 	assert.False(t, jobs.Filter.PairOK)
 
-	jobs.SearchFn = func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) { return nil, 0, errors.New("db down") }
+	jobs.SearchFn = func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) {
+		return nil, 0, errors.New("db down")
+	}
 	_, apiErr = svc.Preview(context.Background(), api.Preferences{})
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)

@@ -19,8 +19,15 @@ import (
 
 var fixedNow = time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 
+const userID = "11111111-2222-3333-4444-555555555555"
+
+// noPrefs is a preferences repository of a student who has not answered screen 1.3.
+func noPrefs() *mocks.PreferencesRepository {
+	return &mocks.PreferencesRepository{GetFn: func(context.Context, string) (*db.Preferences, error) { return nil, repositories.ErrNotFound }}
+}
+
 func newSvc(repo *mocks.JobRepository) *jobService {
-	return &jobService{repo: repo, now: func() time.Time { return fixedNow }}
+	return &jobService{repo: repo, prefs: noPrefs(), books: &mocks.BookRepository{}, now: func() time.Time { return fixedNow }}
 }
 
 func TestNormalizeContractType(t *testing.T) {
@@ -112,7 +119,7 @@ func TestListJobs(t *testing.T) {
 	repo := &mocks.JobRepository{SearchFn: func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) {
 		return []*db.JobSummary{{ID: "1", Title: "T", Snippet: "s"}}, 41, nil
 	}}
-	res, apiErr := newSvc(repo).ListJobs(context.Background(), "u", api.ListJobsQuery{
+	res, apiErr := newSvc(repo).ListJobs(context.Background(), userID, api.ListJobsQuery{
 		Q: " go ", Sort: "relevance", Page: 3, PageSize: 10, PostedAfter: "2026-05-01", ContractType: "internship",
 	})
 	require.Nil(t, apiErr)
@@ -121,7 +128,9 @@ func TestListJobs(t *testing.T) {
 	require.Len(t, res.Items, 1)
 	assert.Equal(t, "s", res.Items[0].Snippet)
 	assert.Equal(t, "go", repo.Filter.Query)
-	assert.True(t, repo.Filter.Relevance)
+	assert.Equal(t, db.OrderRelevance, repo.Filter.Order)
+	assert.Equal(t, userID, repo.Filter.UserID)
+	assert.False(t, repo.Filter.SavedOnly)
 	assert.Equal(t, 20, repo.Filter.Offset)
 	assert.Equal(t, 10, repo.Filter.Limit)
 	require.NotNil(t, repo.Filter.PostedAfter)
@@ -129,18 +138,18 @@ func TestListJobs(t *testing.T) {
 
 func TestListJobsDefaultsAndErrors(t *testing.T) {
 	repo := &mocks.JobRepository{SearchFn: func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) { return nil, 0, nil }}
-	res, apiErr := newSvc(repo).ListJobs(context.Background(), "u", api.ListJobsQuery{})
+	res, apiErr := newSvc(repo).ListJobs(context.Background(), userID, api.ListJobsQuery{})
 	require.Nil(t, apiErr)
 	assert.Equal(t, 1, res.Page)
 	assert.Equal(t, 20, res.PageSize)
 	assert.NotNil(t, res.Items)
 
-	_, apiErr = newSvc(repo).ListJobs(context.Background(), "u", api.ListJobsQuery{PostedAfter: "nope"})
+	_, apiErr = newSvc(repo).ListJobs(context.Background(), userID, api.ListJobsQuery{PostedAfter: "nope"})
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusBadRequest, apiErr.Code)
 
 	repo.SearchFn = func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) { return nil, 0, errors.New("x") }
-	_, apiErr = newSvc(repo).ListJobs(context.Background(), "u", api.ListJobsQuery{})
+	_, apiErr = newSvc(repo).ListJobs(context.Background(), userID, api.ListJobsQuery{})
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
 	assert.NotContains(t, apiErr.Error.Error(), "x\n")
@@ -163,7 +172,7 @@ func TestGetJob(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			res, apiErr := newSvc(&mocks.JobRepository{GetByIDFn: tc.repo}).GetJob(context.Background(), "u", tc.id)
+			res, apiErr := newSvc(&mocks.JobRepository{GetByIDFn: tc.repo}).GetJob(context.Background(), userID, tc.id)
 			if tc.code == 0 {
 				require.Nil(t, apiErr)
 				assert.Len(t, res.Description, 500)
@@ -220,16 +229,23 @@ func TestNormalizeWorkMode(t *testing.T) {
 }
 
 func TestIngestJobsPFEFields(t *testing.T) {
-	stipend, months := 800, 6
+	stipend, months, page, places := 800, 6, 5, 2
 	full := api.IngestJobItem{
 		Title: "Synchronisation hors ligne", Company: "Novapay", Location: "Sfax", ContractType: "stage",
 		SourceURL: "https://novapay.example/pfe/1", StipendTND: &stipend, DurationMonths: &months,
 		WorkMode: "Hybride", StartsOn: "2027-02-03", ClosesOn: "2026-12-15",
 		Skills: []string{" C++ ", "Linux", "c++", ""}, PairOK: true,
 		BookID: "123E4567-E89B-12D3-A456-426614174000", ApplyEmail: "rh@novapay.example",
+		Ref: " NP-01 ", PdfPage: &page, Places: &places, Topic: "embedded",
 	}
 	repo := &mocks.JobRepository{UpsertFn: func(context.Context, *db.Job) (bool, bool, error) { return true, false, nil }}
-	res, apiErr := newSvc(repo).IngestJobs(context.Background(), api.IngestJobsRequest{Source: "pfe_book", Jobs: []api.IngestJobItem{full}})
+	svc := newSvc(repo)
+	var asked []string
+	svc.books = &mocks.BookRepository{ExistingFn: func(_ context.Context, ids []string) (map[string]bool, error) {
+		asked = ids
+		return map[string]bool{"123e4567-e89b-12d3-a456-426614174000": true}, nil
+	}}
+	res, apiErr := svc.IngestJobs(context.Background(), api.IngestJobsRequest{Source: "pfe_book", Jobs: []api.IngestJobItem{full}})
 	require.Nil(t, apiErr)
 	require.Equal(t, 1, res.Inserted)
 	j := repo.Upserted[0]
@@ -242,6 +258,11 @@ func TestIngestJobsPFEFields(t *testing.T) {
 	assert.True(t, j.PairOK)
 	assert.Equal(t, "123e4567-e89b-12d3-a456-426614174000", *j.BookID)
 	assert.Equal(t, "rh@novapay.example", *j.ApplyEmail)
+	assert.Equal(t, []string{"123e4567-e89b-12d3-a456-426614174000"}, asked, "book ids checked once, lower-cased")
+	assert.Equal(t, "NP-01", *j.Ref)
+	assert.Equal(t, 5, *j.PdfPage)
+	assert.Equal(t, 2, *j.Places)
+	assert.Equal(t, "embedded", *j.Topic)
 
 	minimal := api.IngestJobItem{Title: "T", Company: "C", SourceURL: "https://x.io"}
 	repo.Upserted = nil
@@ -252,7 +273,25 @@ func TestIngestJobsPFEFields(t *testing.T) {
 	assert.Nil(t, m.WorkMode)
 	assert.Nil(t, m.ClosesOn)
 	assert.Nil(t, m.ApplyEmail)
+	assert.Nil(t, m.Ref)
+	assert.Nil(t, m.Topic)
 	assert.Equal(t, []string{}, m.Skills)
+}
+
+func TestIngestJobsRejectsUnknownBook(t *testing.T) {
+	repo := &mocks.JobRepository{UpsertFn: func(context.Context, *db.Job) (bool, bool, error) { return true, false, nil }}
+	it := api.IngestJobItem{Title: "T", Company: "C", SourceURL: "https://x.io", BookID: "123e4567-e89b-12d3-a456-426614174000"}
+	res, apiErr := newSvc(repo).IngestJobs(context.Background(), api.IngestJobsRequest{Source: "s", Jobs: []api.IngestJobItem{it}})
+	require.Nil(t, apiErr)
+	require.Equal(t, 1, res.Rejected)
+	assert.Equal(t, "book_id is not a known PFE book", res.Errors[0].Reason)
+	assert.Empty(t, repo.Upserted)
+
+	svc := newSvc(repo)
+	svc.books = &mocks.BookRepository{ExistingFn: func(context.Context, []string) (map[string]bool, error) { return nil, errors.New("down") }}
+	_, apiErr = svc.IngestJobs(context.Background(), api.IngestJobsRequest{Source: "s", Jobs: []api.IngestJobItem{it}})
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
 }
 
 func TestIngestJobsRejectsBadPFEFields(t *testing.T) {
@@ -266,15 +305,19 @@ func TestIngestJobsRejectsBadPFEFields(t *testing.T) {
 		many[i] = strings.Repeat("s", i+1)
 	}
 	cases := map[string]api.IngestJobItem{
-		"stipend_tnd must be between 0 and 100000":    with(func(it *api.IngestJobItem) { it.StipendTND = &neg }),
-		"duration_months must be between 1 and 12":    with(func(it *api.IngestJobItem) { it.DurationMonths = &zero }),
-		"work_mode must be on_site, hybrid or remote": with(func(it *api.IngestJobItem) { it.WorkMode = "sometimes" }),
-		"starts_on must be YYYY-MM-DD":                with(func(it *api.IngestJobItem) { it.StartsOn = "03/02/2027" }),
-		"closes_on must be YYYY-MM-DD":                with(func(it *api.IngestJobItem) { it.ClosesOn = "soon" }),
-		"too many skills (max 30)":                    with(func(it *api.IngestJobItem) { it.Skills = many }),
-		"skill too long (max 50 characters)":          with(func(it *api.IngestJobItem) { it.Skills = []string{strings.Repeat("x", 51)} }),
-		"book_id must be a uuid":                      with(func(it *api.IngestJobItem) { it.BookID = "book-1" }),
-		"apply_email must be a plain email address":   with(func(it *api.IngestJobItem) { it.ApplyEmail = "RH <rh@x.io>" }),
+		"stipend_tnd must be between 0 and 100000":                                    with(func(it *api.IngestJobItem) { it.StipendTND = &neg }),
+		"duration_months must be between 1 and 12":                                    with(func(it *api.IngestJobItem) { it.DurationMonths = &zero }),
+		"work_mode must be on_site, hybrid or remote":                                 with(func(it *api.IngestJobItem) { it.WorkMode = "sometimes" }),
+		"starts_on must be YYYY-MM-DD":                                                with(func(it *api.IngestJobItem) { it.StartsOn = "03/02/2027" }),
+		"closes_on must be YYYY-MM-DD":                                                with(func(it *api.IngestJobItem) { it.ClosesOn = "soon" }),
+		"too many skills (max 30)":                                                    with(func(it *api.IngestJobItem) { it.Skills = many }),
+		"skill too long (max 50 characters)":                                          with(func(it *api.IngestJobItem) { it.Skills = []string{strings.Repeat("x", 51)} }),
+		"book_id must be a uuid":                                                      with(func(it *api.IngestJobItem) { it.BookID = "book-1" }),
+		"apply_email must be a plain email address":                                   with(func(it *api.IngestJobItem) { it.ApplyEmail = "RH <rh@x.io>" }),
+		"ref too long (max 20 characters)":                                            with(func(it *api.IngestJobItem) { it.Ref = strings.Repeat("r", 21) }),
+		"pdf_page must be between 1 and 500":                                          with(func(it *api.IngestJobItem) { it.PdfPage = &zero }),
+		"places must be between 1 and 50":                                             with(func(it *api.IngestJobItem) { it.Places = &neg }),
+		"topic must be one of embedded, web, mobile, data, cloud, security, networks": with(func(it *api.IngestJobItem) { it.Topic = "ai" }),
 	}
 	for want, it := range cases {
 		repo := &mocks.JobRepository{UpsertFn: func(context.Context, *db.Job) (bool, bool, error) { return true, false, nil }}
@@ -289,7 +332,7 @@ func TestIngestJobsRejectsBadPFEFields(t *testing.T) {
 func TestListJobsPFEFilters(t *testing.T) {
 	repo := &mocks.JobRepository{SearchFn: func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) { return nil, 0, nil }}
 
-	_, apiErr := newSvc(repo).ListJobs(context.Background(), "u", api.ListJobsQuery{Paid: true, Flexible: true, EasyApply: true, PairOK: true})
+	_, apiErr := newSvc(repo).ListJobs(context.Background(), userID, api.ListJobsQuery{Paid: true, Flexible: true, EasyApply: true, PairOK: true})
 	require.Nil(t, apiErr)
 	assert.True(t, repo.Filter.Paid)
 	assert.True(t, repo.Filter.Flexible)
@@ -298,7 +341,7 @@ func TestListJobsPFEFilters(t *testing.T) {
 	require.NotNil(t, repo.Filter.OpenOn, "closed offers are hidden by default")
 	assert.Equal(t, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), *repo.Filter.OpenOn)
 
-	_, apiErr = newSvc(repo).ListJobs(context.Background(), "u", api.ListJobsQuery{IncludeClosed: true})
+	_, apiErr = newSvc(repo).ListJobs(context.Background(), userID, api.ListJobsQuery{IncludeClosed: true})
 	require.Nil(t, apiErr)
 	assert.Nil(t, repo.Filter.OpenOn)
 }

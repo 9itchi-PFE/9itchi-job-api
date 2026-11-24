@@ -84,3 +84,54 @@ func CleanupExpired(svc services.JobService) gin.HandlerFunc {
 		c.JSON(http.StatusOK, result)
 	}
 }
+
+// JobCounts: GET /jobs/counts (user) open offers, offers for the user, saved offers and offers posted today.
+func JobCounts(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.Counts(c.Request.Context(), c.GetString("user_id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+// SimilarJobs: GET /jobs/:id/similar (user) open offers close to this one.
+func SimilarJobs(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var q api.SimilarJobsQuery
+		if err := c.ShouldBindQuery(&q); err != nil {
+			models.FormatError(c, &models.ApiError{Code: http.StatusBadRequest, Error: err})
+			return
+		}
+		result, apiErr := svc.Similar(c.Request.Context(), c.GetString("user_id"), c.Param("id"), q.Limit)
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+// SaveJob: PUT /jobs/:id/save (user) keep an offer; saving twice is fine.
+func SaveJob(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if apiErr := svc.Save(c.Request.Context(), c.GetString("user_id"), c.Param("id")); apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.Status(http.StatusNoContent)
+	}
+}
+
+// UnsaveJob: DELETE /jobs/:id/save (user) forget a saved offer; forgetting twice is fine.
+func UnsaveJob(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if apiErr := svc.Unsave(c.Request.Context(), c.GetString("user_id"), c.Param("id")); apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.Status(http.StatusNoContent)
+	}
+}
