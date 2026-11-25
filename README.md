@@ -178,3 +178,7 @@ The kind and board are guessed from the URL (`jobs.eu.lever.co/instadeep` gives 
 `FRONTEND_URL` (default `http://localhost:3000`) is where the app is served: the source link of an imported topic is `FRONTEND_URL/books/<id>`.
 
 `COLLECTOR_USER_AGENT` (default `9itchiBot/1.0 (+https://9itchi.tn/bot)`) identifies the collector to the sites it reads.
+
+## Account deletion
+
+`DELETE /internal/users/:id` (`x-api-key`) is called by account-api before it deletes an account. Here it concerns the saved offers and what the student is looking for; the offers themselves stay. It runs in one transaction, answers `204`, and can be called again without harm (account-api retries until every service has answered). Nothing about the user is logged.
