@@ -403,7 +403,7 @@ func (s *bookAdminService) extract(ctx context.Context, b *db.Book, pages []stri
 	if meta.City != nil {
 		city = *meta.City
 	}
-	stored := 0
+	stored, elsewhere := 0, 0
 	seen := map[string]bool{}
 	for _, t := range topics {
 		key := strings.ToLower(strings.TrimSpace(t.Ref) + "|" + strings.TrimSpace(t.Title))
@@ -424,6 +424,17 @@ func (s *bookAdminService) extract(ctx context.Context, b *db.Book, pages []stri
 			continue
 		}
 		job.ReviewStatus, job.Origin = db.ReviewPending, db.OriginBook
+		// An offer already known outside this book (collected, or of a book imported before) stays where it is:
+		// storing it again would move it here, published or not.
+		known, err := s.jobs.GetByHash(ctx, job.Hash)
+		if err != nil && !errors.Is(err, repositories.ErrNotFound) {
+			utils.Logger.Logger.Errorw("book import: find topic", "book", b.ID, "error", err)
+			return db.BookFailed, db.BookErrStorage
+		}
+		if known != nil && (known.BookID == nil || *known.BookID != b.ID) {
+			elsewhere++
+			continue
+		}
 		inserted, updated, err := s.jobs.Upsert(ctx, job)
 		if err != nil {
 			utils.Logger.Logger.Errorw("book import: store topic", "book", b.ID, "error", err)
@@ -434,6 +445,8 @@ func (s *bookAdminService) extract(ctx context.Context, b *db.Book, pages []stri
 		}
 	}
 	switch {
+	case stored == 0 && elsewhere > 0:
+		return db.BookFailed, db.BookErrKnown
 	case stored == 0:
 		return db.BookFailed, db.BookErrNoTopics
 	case partial:

@@ -37,6 +37,7 @@ const (
 	BookErrNoTopics = "no_topics"      // no topic was found
 	BookErrPartial  = "partial"        // the book is too long: only its first pages were read
 	BookErrStorage  = "storage_error"  // the topics could not be stored
+	BookErrKnown    = "already_known"  // every topic found is already an offer elsewhere (the same book imported twice)
 )
 
 // BookFile is the PDF of an imported book. Data is only read to serve or re-read the PDF.

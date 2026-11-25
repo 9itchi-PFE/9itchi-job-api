@@ -58,6 +58,7 @@ func newBookEnv() *bookEnv {
 		return &db.AdminBook{Book: db.Book{ID: bookID, Company: "Novapay", Title: "PFE book 2027", Year: 2027, Status: db.BookDraft}, Filename: &name, Pending: 2}, nil
 	}
 	e.jobs.UpsertFn = func(context.Context, *db.Job) (bool, bool, error) { return true, false, nil }
+	e.jobs.GetByHashFn = func(context.Context, string) (*db.Job, error) { return nil, repositories.ErrNotFound }
 	e.ai.reply = func(int, ai.BookRequest) (*ai.Book, error) {
 		return &ai.Book{Company: "Novapay Systems", Title: "PFE Book 2027", Sector: "Fintech", City: "Sfax", Summary: "Douze sujets.", Year: intp(2027),
 			Topics: []ai.BookTopic{
@@ -131,6 +132,26 @@ func TestImportBook(t *testing.T) {
 
 		e = newBookEnv()
 		e.jobs.UpsertFn = func(context.Context, *db.Job) (bool, bool, error) { return false, false, errors.New("db down") }
+		_, _ = e.svc.Import(ctx, bookAdmin, "book.pdf", pdf, "")
+		assert.Equal(t, [2]string{db.BookFailed, db.BookErrStorage}, e.books.Finished)
+
+		// The same book imported twice: its topics stay with the first book.
+		e = newBookEnv()
+		other := "99999999-9999-4999-8999-999999999999"
+		e.jobs.GetByHashFn = func(context.Context, string) (*db.Job, error) { return &db.Job{ID: "j", BookID: &other}, nil }
+		_, _ = e.svc.Import(ctx, bookAdmin, "book.pdf", pdf, "")
+		assert.Equal(t, [2]string{db.BookFailed, db.BookErrKnown}, e.books.Finished)
+		assert.Empty(t, e.jobs.Upserted, "an offer known elsewhere is not moved into this book")
+
+		// A reading tried again finds its own topics and keeps them.
+		e = newBookEnv()
+		own := bookID
+		e.jobs.GetByHashFn = func(context.Context, string) (*db.Job, error) { return &db.Job{ID: "j", BookID: &own}, nil }
+		_, _ = e.svc.Import(ctx, bookAdmin, "book.pdf", pdf, "")
+		assert.Equal(t, [2]string{db.BookDraft, ""}, e.books.Finished)
+
+		e = newBookEnv()
+		e.jobs.GetByHashFn = func(context.Context, string) (*db.Job, error) { return nil, errors.New("db down") }
 		_, _ = e.svc.Import(ctx, bookAdmin, "book.pdf", pdf, "")
 		assert.Equal(t, [2]string{db.BookFailed, db.BookErrStorage}, e.books.Finished)
 
