@@ -182,3 +182,7 @@ The kind and board are guessed from the URL (`jobs.eu.lever.co/instadeep` gives 
 ## Account deletion
 
 `DELETE /internal/users/:id` (`x-api-key`) is called by account-api before it deletes an account. Here it concerns the saved offers and what the student is looking for; the offers themselves stay. It runs in one transaction, answers `204`, and can be called again without harm (account-api retries until every service has answered). Nothing about the user is logged.
+
+## First preferences
+
+The first time a student saves what they are looking for (`PUT /preferences` with nothing saved before), the event `preferences.first_saved` (`user_id`) is published: statistics-api counts it as a step between signing up and subscribing. Changing the answers later announces nothing. A failed lookup or publish never fails the save.

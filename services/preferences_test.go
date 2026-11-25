@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"9itchi-job-api/core"
 	"9itchi-job-api/models/api"
 	"9itchi-job-api/models/db"
 	"9itchi-job-api/repositories"
@@ -101,4 +102,49 @@ func TestPreviewBuildsTheFilter(t *testing.T) {
 	_, apiErr = svc.Preview(context.Background(), api.Preferences{})
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
+}
+
+type prefEvents struct {
+	names    []string
+	payloads []any
+	err      error
+}
+
+func (p *prefEvents) Publish(_ context.Context, name string, payload any) error {
+	p.names, p.payloads = append(p.names, name), append(p.payloads, payload)
+	return p.err
+}
+
+// The first answers of a student are announced once; changing them later, an unknown past or a failed save are not.
+func TestFirstPreferencesAreAnnounced(t *testing.T) {
+	svc, repo, _ := newPrefs()
+	events := &prefEvents{}
+	svc.events = events
+	in := api.Preferences{Topics: []string{"web"}}
+
+	_, apiErr := svc.Save(context.Background(), uid, in)
+	require.Nil(t, apiErr)
+	require.Equal(t, []string{core.EventPreferencesFirstSaved}, events.names)
+	assert.Equal(t, map[string]any{"user_id": uid}, events.payloads[0], "nothing but who")
+
+	repo.GetFn = func(context.Context, string) (*db.Preferences, error) { return &db.Preferences{UserID: uid}, nil }
+	_, apiErr = svc.Save(context.Background(), uid, in)
+	require.Nil(t, apiErr)
+	assert.Len(t, events.names, 1, "changing the answers is not a first")
+
+	repo.GetFn = func(context.Context, string) (*db.Preferences, error) { return nil, errors.New("db down") }
+	_, apiErr = svc.Save(context.Background(), uid, in)
+	require.Nil(t, apiErr, "the save does not depend on the lookup")
+	assert.Len(t, events.names, 1)
+
+	repo.GetFn = nil
+	repo.SaveFn = func(context.Context, *db.Preferences) (*db.Preferences, error) { return nil, errors.New("db down") }
+	_, apiErr = svc.Save(context.Background(), uid, in)
+	require.NotNil(t, apiErr)
+	assert.Len(t, events.names, 1, "nothing saved, nothing announced")
+
+	repo.SaveFn = nil
+	events.err = assert.AnError
+	_, apiErr = svc.Save(context.Background(), uid, in)
+	require.Nil(t, apiErr, "a publish that fails does not fail the save")
 }
