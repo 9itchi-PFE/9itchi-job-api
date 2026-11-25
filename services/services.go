@@ -16,6 +16,7 @@ type Services struct {
 	Book        BookService
 	Collect     CollectService
 	Review      ReviewService
+	BookAdmin   BookAdminService
 	Alert       AlertService
 	Clients     *Clients
 }
@@ -32,6 +33,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	return &Services{
 		Collect:     NewCollectService(repos.Source, repos.Job, reader, aiClient),
 		Review:      NewReviewService(repos.Job, aiClient),
+		BookAdmin:   NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL),
 		Job:         NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source),
 		Book:        NewBookService(repos.Book, repos.Job, repos.Prefs),
 		Preferences: NewPreferencesService(repos.Prefs, repos.Job),

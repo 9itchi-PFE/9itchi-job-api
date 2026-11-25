@@ -20,6 +20,7 @@ Port `8084`, health `/health`.
 | DELETE | `/jobs/:id/save` | user | UnsaveJob (204) |
 | GET | `/books` | user | ListBooks |
 | GET | `/books/:id` | user | GetBook |
+| GET | `/books/:id/pdf` | user | BookPDF (the PDF kept by 9itchi, published books only) |
 | GET | `/internal/jobs/:id` | internal (`x-api-key`) | ApplyInfo: a published offer with `apply_email`, `closes_on` and `open`, for email-api |
 | POST | `/internal/jobs/ingest` | internal (`x-api-key`) | IngestJobs |
 | DELETE | `/internal/jobs/expired` | internal (`x-api-key`) | CleanupExpired |
@@ -38,6 +39,14 @@ Port `8084`, health `/health`.
 | PATCH | `/admin/jobs/:id` | admin | EditReview |
 | POST | `/admin/jobs/:id/publish` | admin | PublishJob |
 | POST | `/admin/jobs/:id/hide` | admin | HideJob |
+| GET | `/admin/books` | admin | ListAdminBooks (every book, in any state) |
+| POST | `/admin/books/import` | admin | ImportBook (multipart `file` + optional `company`; 202) |
+| GET | `/admin/books/:id` | admin | GetAdminBook (the book, its topics, what they have in common) |
+| PATCH | `/admin/books/:id` | admin | EditBook |
+| DELETE | `/admin/books/:id` | admin | DeleteBook (never published only; 409 otherwise) |
+| POST | `/admin/books/:id/retry` | admin | RetryBook (202; 409 unless the reading failed or is stuck) |
+| POST | `/admin/books/:id/publish` | admin | PublishBook |
+| GET | `/admin/books/:id/pdf` | admin | BookPDF (any book) |
 
 ### GET /jobs
 
@@ -139,6 +148,19 @@ go test -tags integration -count=1 ./repositories/...
 
 Migration `0004` adds `pfe_books`, `saved_jobs` and the topic columns, and makes `jobs.book_id` a foreign key (book ids stored before it are cleared: no book existed).
 
+## Importing a PFE book (sprint 7)
+
+An admin drops the PDF of a book; ai-api proposes its topics; an admin checks them and publishes. Nothing of the book reaches students before that.
+
+1. **Import** `POST /admin/books/import`: a PDF of 20 MB and 500 pages at most, with text (a scanned PDF is refused with 422: there is nothing to read). The PDF is kept in `pfe_book_files`, apart from the book, and no list reads it. The book is `importing` and the call returns at once (202).
+2. **Reading**, in the background: the text of the pages goes to ai-api `POST /ai/books/extract` in runs of 20 000 bytes, 25 runs at most. Each topic becomes an offer with `review_status` `pending`, `origin` `book`, its `ref` and `pdf_page`; its source link is the book's page in the app (`FRONTEND_URL`). The book becomes `draft`, or `failed` with `import_error`: `ai_unavailable`, `no_topics`, `storage_error` or `already_known` (every topic found is already an offer elsewhere, as when the same book is imported twice). A topic already known outside the book is left where it is. A book too long to be read whole is a `draft` with `partial`. The pages are never logged.
+3. **Check** `GET /admin/books/:id`: the topics with `ready` (a subject of 120 characters and at least one skill, as in the offers queue) and `common`, what the topics still to publish agree on. `PATCH /admin/books/:id` changes the book and applies `topics` (start, deadline, duration, stipend, place, work mode) to every topic not yet published; an empty field leaves them as they are. One topic is edited with `PATCH /admin/jobs/:id`.
+4. **Publish** `POST /admin/books/:id/publish` with `job_ids`: the book and those topics are shown, together or not at all. The topics not chosen stay in the offers queue. More topics can be published later; the book keeps its first day.
+
+`POST /admin/books/:id/retry` reads the stored PDF again after a failure, or when a reading has been going on for more than 25 minutes (the instance that read it died). `DELETE /admin/books/:id` removes a book that was never published, with its PDF and its topics.
+
+Students: `GET /books` and `GET /books/:id` only know published books, and an offer whose book is not published is shown without it. `GET /books/:id` says `has_pdf` when 9itchi keeps the PDF, served by `GET /books/:id/pdf` (`application/pdf`, shown inline, `nosniff`).
+
 ## Collection and review (sprint 3)
 
 **Nothing reaches students without an admin's check.** Every offer has a `review_status` (`pending`, `published`, `hidden`) and an `origin` (`site` collected from a careers page, `link` pasted by an admin, `book`, `feed`). Student endpoints only return published offers. New offers start `pending`; `POST /internal/jobs/ingest` takes `"publish": true` for data already checked. Offers stored before migration `0005` stay published.
@@ -152,5 +174,7 @@ The kind and board are guessed from the URL (`jobs.eu.lever.co/instadeep` gives 
 **LinkedIn** is not scraped (its terms forbid it). An admin pastes a post and its link into `POST /admin/jobs/import`; ai-api reads it and the offer waits in the queue.
 
 **Review** (`GET /admin/jobs/:id`) shows four automatic checks: the company is a known source or PFE book company, the deadline has not passed, the subject is at least two sentences with skills, the start date is given.
+
+`FRONTEND_URL` (default `http://localhost:3000`) is where the app is served: the source link of an imported topic is `FRONTEND_URL/books/<id>`.
 
 `COLLECTOR_USER_AGENT` (default `9itchiBot/1.0 (+https://9itchi.tn/bot)`) identifies the collector to the sites it reads.

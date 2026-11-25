@@ -83,11 +83,16 @@ func (s *bookService) Get(ctx context.Context, userID, id string) (*api.BookResp
 		return nil, badRequest("invalid book id")
 	}
 	b, err := s.books.GetByID(ctx, strings.ToLower(id))
-	if errors.Is(err, repositories.ErrNotFound) || (err == nil && b == nil) {
+	// A book the team has not published yet does not exist for a student.
+	if errors.Is(err, repositories.ErrNotFound) || (err == nil && (b == nil || !bookShown(b))) {
 		return nil, notFound("book")
 	}
 	if err != nil {
 		return nil, internalError("get book", err)
+	}
+	hasPDF, err := s.books.HasFile(ctx, b.ID)
+	if err != nil {
+		return nil, internalError("book file", err)
 	}
 	// Every topic, closed ones included, in the book's order (by PDF page).
 	rows, _, err := s.jobs.Search(ctx, db.JobFilter{BookID: b.ID, UserID: userID, Order: db.OrderBook, Limit: maxBookJobs})
@@ -106,6 +111,7 @@ func (s *bookService) Get(ctx context.Context, userID, id string) (*api.BookResp
 	}
 	res := mapping.ToBookResponse(b)
 	res.Jobs = summaries(rows)
+	res.HasPDF = hasPDF
 	res.ForYou = fit
 	for _, j := range rows {
 		if j != nil && (j.ClosesOn == nil || !j.ClosesOn.Before(today)) {
@@ -134,6 +140,9 @@ func (s *bookService) Create(ctx context.Context, req api.CreateBookRequest) (*a
 	res := mapping.ToBookResponse(b)
 	return &res, nil
 }
+
+// bookShown says whether students see a book: published, or stored before books had a state.
+func bookShown(b *db.Book) bool { return b.Status == "" || b.Status == db.BookPublished }
 
 // trimmed trims an optional string; blank becomes nil.
 func trimmed(s *string) *string {
