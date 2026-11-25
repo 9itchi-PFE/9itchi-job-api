@@ -12,7 +12,8 @@ Port `8084`, health `/health`.
 | GET | `/preferences` | user | GetPreferences |
 | PUT | `/preferences` | user | SavePreferences |
 | POST | `/preferences/preview` | user | PreviewPreferences |
-| GET | `/jobs/recommended` | user | RecommendedJobs (501, needs ai-api) |
+| GET | `/jobs/recommended` | user | RecommendedJobs: the first 10 offers of « Pour toi », closing soonest first |
+| GET | `/public/jobs/:id` | none | PublicJob: a published offer for a shared link (no saved state, no recruiter address; `closed` once past its closing day; cached 5 min) |
 | GET | `/jobs/counts` | user | JobCounts |
 | GET | `/jobs/:id` | user | GetJob |
 | GET | `/jobs/:id/similar` | user | SimilarJobs |

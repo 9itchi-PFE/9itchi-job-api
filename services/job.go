@@ -99,6 +99,8 @@ type JobService interface {
 	ListJobs(ctx context.Context, userID string, q api.ListJobsQuery) (*api.JobListResponse, *models.ApiError)
 	// GET /jobs/recommended: AI-matched offers for the profile
 	RecommendedJobs(ctx context.Context, userID string) (*api.JobListResponse, *models.ApiError)
+	// PublicJob is a published offer for anyone with its link (no account).
+	PublicJob(ctx context.Context, id string) (*api.PublicJobResponse, *models.ApiError)
 	// GET /jobs/:id: job detail, with whether the user saved it and its PFE book
 	GetJob(ctx context.Context, userID string, id string) (*api.JobResponse, *models.ApiError)
 	// GET /jobs/counts: open offers, offers for the user, saved offers, offers posted today
@@ -356,8 +358,46 @@ func (s *jobService) Unsave(ctx context.Context, userID, id string) *models.ApiE
 	return nil
 }
 
-func (s *jobService) RecommendedJobs(_ context.Context, _ string) (*api.JobListResponse, *models.ApiError) {
-	return nil, models.NotImplemented()
+// RecommendedJobs is the first page of « Pour toi »: the open offers that fit the student's saved preferences,
+// closing soonest first (every open offer when no preference is saved).
+func (s *jobService) RecommendedJobs(ctx context.Context, userID string) (*api.JobListResponse, *models.ApiError) {
+	return s.ListJobs(ctx, userID, api.ListJobsQuery{Tab: "for_you", Sort: "closing", PageSize: recommendedSize})
+}
+
+// recommendedSize is how many offers GET /jobs/recommended returns.
+const recommendedSize = 10
+
+func (s *jobService) PublicJob(ctx context.Context, id string) (*api.PublicJobResponse, *models.ApiError) {
+	if !uuidRe.MatchString(id) {
+		return nil, badRequest("invalid job id")
+	}
+	j, err := s.repo.GetByID(ctx, strings.ToLower(id))
+	if errors.Is(err, repositories.ErrNotFound) || (err == nil && j == nil) {
+		return nil, notFound("job")
+	}
+	if err != nil {
+		return nil, internalError("get job", err)
+	}
+	if j.ReviewStatus != "" && j.ReviewStatus != db.ReviewPublished {
+		return nil, notFound("job")
+	}
+	full := mapping.ToJobResponse(j)
+	res := &api.PublicJobResponse{ID: full.ID, Title: full.Title, Company: full.Company, Location: full.Location,
+		ContractType: full.ContractType, Source: full.Source, Description: full.Description, StipendTND: full.StipendTND,
+		DurationMonths: full.DurationMonths, WorkMode: full.WorkMode, ClosesOn: full.ClosesOn, StartsOn: full.StartsOn,
+		Skills: full.Skills, PairOK: full.PairOK, EasyApply: full.EasyApply, Topic: full.Topic,
+		Closed: j.ClosesOn != nil && j.ClosesOn.Before(s.today())}
+	if j.BookID != nil {
+		b, err := s.books.GetByID(ctx, *j.BookID)
+		switch {
+		case errors.Is(err, repositories.ErrNotFound) || (err == nil && (b == nil || !bookShown(b))):
+		case err != nil:
+			return nil, internalError("get book", err)
+		default:
+			res.BookCompany, res.BookTitle = b.Company, b.Title
+		}
+	}
+	return res, nil
 }
 
 func (s *jobService) GetJob(ctx context.Context, userID string, id string) (*api.JobResponse, *models.ApiError) {

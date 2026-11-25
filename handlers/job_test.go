@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,7 +43,14 @@ func (m *mockJobService) ApplyInfo(_ context.Context, id string) (*api.ApplyInfo
 }
 
 func (m *mockJobService) RecommendedJobs(context.Context, string) (*api.JobListResponse, *models.ApiError) {
-	return nil, models.NotImplemented()
+	return &api.JobListResponse{Items: []api.JobSummaryResponse{{ID: "j1"}}, Total: 1}, nil
+}
+
+func (m *mockJobService) PublicJob(_ context.Context, id string) (*api.PublicJobResponse, *models.ApiError) {
+	if id == "missing" {
+		return nil, &models.ApiError{Code: http.StatusNotFound, Error: errors.New("job not found")}
+	}
+	return &api.PublicJobResponse{ID: id, Title: "Sujet"}, nil
 }
 
 func (m *mockJobService) GetJob(_ context.Context, _ string, id string) (*api.JobResponse, *models.ApiError) {
@@ -128,9 +136,19 @@ func TestGetJobHandler(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
-func TestRecommendedNotImplementedHandler(t *testing.T) {
+func TestRecommendedHandler(t *testing.T) {
 	w := do(RecommendedJobs(&mockJobService{}), http.MethodGet, "/jobs/recommended", "/jobs/recommended", "")
-	assert.Equal(t, http.StatusNotImplemented, w.Code)
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"id":"j1"`)
+}
+
+func TestPublicJobHandler(t *testing.T) {
+	w := do(PublicJob(&mockJobService{}), http.MethodGet, "/public/jobs/j9", "/public/jobs/:id", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "public, max-age=300", w.Header().Get("Cache-Control"))
+	assert.Contains(t, w.Body.String(), `"title":"Sujet"`)
+	w = do(PublicJob(&mockJobService{}), http.MethodGet, "/public/jobs/missing", "/public/jobs/:id", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
 func TestIngestJobsHandler(t *testing.T) {
