@@ -384,7 +384,8 @@ func (s *jobService) GetJob(ctx context.Context, userID string, id string) (*api
 	if j.BookID != nil {
 		b, err := s.books.GetByID(ctx, *j.BookID)
 		switch {
-		case errors.Is(err, repositories.ErrNotFound) || (err == nil && b == nil):
+		case errors.Is(err, repositories.ErrNotFound) || (err == nil && (b == nil || !bookShown(b))):
+			// No book, or one the team has not published yet: the offer is shown without it.
 		case err != nil:
 			return nil, internalError("get book", err)
 		default:

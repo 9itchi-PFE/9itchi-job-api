@@ -38,6 +38,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		userGroup.DELETE("/jobs/:id/save", handlers.UnsaveJob(services.Job))
 		userGroup.GET("/books", handlers.ListBooks(services.Book))
 		userGroup.GET("/books/:id", handlers.GetBook(services.Book))
+		userGroup.GET("/books/:id/pdf", handlers.BookPDF(services.BookAdmin, true))
 	}
 
 	// admin endpoints
@@ -55,6 +56,14 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		adminGroup.PATCH("/jobs/:id", handlers.EditReview(services.Review))
 		adminGroup.POST("/jobs/:id/publish", handlers.PublishJob(services.Review))
 		adminGroup.POST("/jobs/:id/hide", handlers.HideJob(services.Review))
+		adminGroup.GET("/books", handlers.ListAdminBooks(services.BookAdmin))
+		adminGroup.POST("/books/import", handlers.ImportBook(services.BookAdmin))
+		adminGroup.GET("/books/:id", handlers.GetAdminBook(services.BookAdmin))
+		adminGroup.PATCH("/books/:id", handlers.EditBook(services.BookAdmin))
+		adminGroup.DELETE("/books/:id", handlers.DeleteBook(services.BookAdmin))
+		adminGroup.POST("/books/:id/retry", handlers.RetryBook(services.BookAdmin))
+		adminGroup.POST("/books/:id/publish", handlers.PublishBook(services.BookAdmin))
+		adminGroup.GET("/books/:id/pdf", handlers.BookPDF(services.BookAdmin, false))
 	}
 
 	// internal endpoints

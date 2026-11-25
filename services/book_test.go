@@ -88,6 +88,24 @@ func TestGetBook(t *testing.T) {
 	assert.Equal(t, bookID, jobs.Filters[1].BookID)
 	assert.Equal(t, []string{"embedded"}, jobs.Filters[1].Topics)
 
+	assert.False(t, res.HasPDF)
+	books.HasFileFn = func(context.Context, string) (bool, error) { return true, nil }
+	res, apiErr = newBooks(books, jobs).Get(context.Background(), userID, bookID)
+	require.Nil(t, apiErr)
+	assert.True(t, res.HasPDF, "the PDF kept by 9itchi can be opened")
+
+	// A book the team is still checking does not exist for a student.
+	for _, status := range []string{db.BookImporting, db.BookDraft, db.BookFailed} {
+		books.GetByIDFn = func(context.Context, string) (*db.Book, error) {
+			b := novapay
+			b.Status = status
+			return &b, nil
+		}
+		_, apiErr = newBooks(books, jobs).Get(context.Background(), userID, bookID)
+		require.NotNil(t, apiErr, status)
+		assert.Equal(t, http.StatusNotFound, apiErr.Code, status)
+	}
+
 	books.GetByIDFn = func(context.Context, string) (*db.Book, error) { return nil, repositories.ErrNotFound }
 	_, apiErr = newBooks(books, jobs).Get(context.Background(), userID, bookID)
 	require.NotNil(t, apiErr)
