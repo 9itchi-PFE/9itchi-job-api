@@ -11,6 +11,8 @@ import (
 
 // Services holds service implementations and the peer clients they call.
 type Services struct {
+	// Erase removes what this service keeps about a deleted account.
+	Erase       EraseService
 	Job         JobService
 	Preferences PreferencesService
 	Book        BookService
@@ -31,6 +33,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	aiClient := ai.New(config.AiAPIURL, config.InternalAPIKey)
 	reader := feeds.NewReader(config.CollectorUserAgent)
 	return &Services{
+		Erase:       NewEraseService(repos.Erase),
 		Collect:     NewCollectService(repos.Source, repos.Job, reader, aiClient),
 		Review:      NewReviewService(repos.Job, aiClient),
 		BookAdmin:   NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL),

@@ -70,6 +70,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 	internalGroup := r.Group("/")
 	internalGroup.Use(InternalAPIKeyMiddleware())
 	{
+		internalGroup.DELETE("/internal/users/:id", handlers.EraseUser(services.Erase))
 		internalGroup.GET("/internal/jobs/:id", handlers.ApplyInfo(services.Job))
 		internalGroup.POST("/internal/jobs/ingest", handlers.IngestJobs(services.Job))
 		internalGroup.DELETE("/internal/jobs/expired", handlers.CleanupExpired(services.Job))
