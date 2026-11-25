@@ -94,6 +94,31 @@ type JobResponse struct {
 	UpdatedAt time.Time  `json:"updated_at"`
 }
 
+// PublicJobResponse is a published offer as anyone with its link sees it (screen 7.2), with no account: no
+// saved state, no recruiter address. Closed is true once its closing day is past.
+type PublicJobResponse struct {
+	ID             string   `json:"id"`
+	Title          string   `json:"title"`
+	Company        string   `json:"company"`
+	Location       string   `json:"location"`
+	ContractType   string   `json:"contract_type"`
+	Source         string   `json:"source"`
+	Description    string   `json:"description"`
+	StipendTND     *int     `json:"stipend_tnd"`
+	DurationMonths *int     `json:"duration_months"`
+	WorkMode       *string  `json:"work_mode"`
+	ClosesOn       *string  `json:"closes_on"`
+	StartsOn       *string  `json:"starts_on"`
+	Skills         []string `json:"skills"`
+	PairOK         bool     `json:"pair_ok"`
+	EasyApply      bool     `json:"easy_apply"`
+	Topic          *string  `json:"topic"`
+	// BookCompany and BookTitle name the PFE book the offer comes from ("" when none).
+	BookCompany string `json:"book_company"`
+	BookTitle   string `json:"book_title"`
+	Closed      bool   `json:"closed"`
+}
+
 // JobCountsResponse feeds the offers screen header and tabs: « 214 sujets ouverts · 38 pour ton CV · 6 nouveaux aujourd'hui ».
 type JobCountsResponse struct {
 	Open     int `json:"open"`

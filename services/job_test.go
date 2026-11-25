@@ -184,10 +184,72 @@ func TestGetJob(t *testing.T) {
 	}
 }
 
-func TestRecommendedNotImplemented(t *testing.T) {
-	_, apiErr := newSvc(&mocks.JobRepository{}).RecommendedJobs(context.Background(), "u")
+func TestRecommendedIsTheFirstPageOfForYou(t *testing.T) {
+	var got db.JobFilter
+	repo := &mocks.JobRepository{SearchFn: func(_ context.Context, f db.JobFilter) ([]*db.JobSummary, int, error) {
+		got = f
+		return []*db.JobSummary{{ID: "j1", Title: "Embarqué"}}, 1, nil
+	}}
+	res, apiErr := newSvc(repo).RecommendedJobs(context.Background(), userID)
+	require.Nil(t, apiErr)
+	require.Len(t, res.Items, 1)
+	assert.Equal(t, 10, got.Limit)
+	assert.Equal(t, 0, got.Offset)
+	assert.Equal(t, "closing", got.Order, "closing soonest first")
+
+	_, apiErr = newSvc(repo).RecommendedJobs(context.Background(), "not-a-uuid")
 	require.NotNil(t, apiErr)
-	assert.Equal(t, http.StatusNotImplemented, apiErr.Code)
+	assert.Equal(t, http.StatusBadRequest, apiErr.Code)
+}
+
+func TestPublicJob(t *testing.T) {
+	const id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	stipend := 800
+	past, future := fixedNow.AddDate(0, 0, -1), fixedNow.AddDate(0, 0, 3)
+	bookID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	job := func(status string, closes *time.Time, book *string) *db.Job {
+		return &db.Job{ID: id, Title: "Synchronisation hors ligne", Company: "Novapay Systems", Location: "Sfax",
+			ReviewStatus: status, StipendTND: &stipend, ClosesOn: closes, BookID: book, Description: "Sujet"}
+	}
+	svc := func(j *db.Job, err error) *jobService {
+		s := newSvc(&mocks.JobRepository{GetByIDFn: func(_ context.Context, got string) (*db.Job, error) {
+			assert.Equal(t, id, got)
+			return j, err
+		}})
+		s.books = &mocks.BookRepository{GetByIDFn: func(context.Context, string) (*db.Book, error) {
+			return &db.Book{ID: bookID, Company: "Novapay Systems", Title: "PFE book 2027", Status: db.BookPublished}, nil
+		}}
+		return s
+	}
+
+	res, apiErr := svc(job(db.ReviewPublished, &future, &bookID), nil).PublicJob(context.Background(), strings.ToUpper(id))
+	require.Nil(t, apiErr)
+	assert.Equal(t, "Synchronisation hors ligne", res.Title)
+	assert.Equal(t, 800, *res.StipendTND)
+	assert.False(t, res.Closed)
+	assert.Equal(t, "PFE book 2027", res.BookTitle)
+
+	res, apiErr = svc(job("", &past, nil), nil).PublicJob(context.Background(), id)
+	require.Nil(t, apiErr)
+	assert.True(t, res.Closed, "a closed offer still opens, marked closed")
+	assert.Empty(t, res.BookTitle)
+
+	for name, tc := range map[string]struct {
+		id   string
+		j    *db.Job
+		err  error
+		code int
+	}{
+		"not a uuid":    {"x", nil, nil, http.StatusBadRequest},
+		"unknown":       {id, nil, repositories.ErrNotFound, http.StatusNotFound},
+		"not published": {id, job(db.ReviewPending, nil, nil), nil, http.StatusNotFound},
+		"hidden":        {id, job(db.ReviewHidden, nil, nil), nil, http.StatusNotFound},
+		"db down":       {id, nil, errors.New("down"), http.StatusInternalServerError},
+	} {
+		_, apiErr := svc(tc.j, tc.err).PublicJob(context.Background(), tc.id)
+		require.NotNil(t, apiErr, name)
+		assert.Equal(t, tc.code, apiErr.Code, name)
+	}
 }
 
 func TestCleanupExpired(t *testing.T) {
