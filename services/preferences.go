@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"9itchi-job-api/core"
 	"9itchi-job-api/models"
 	"9itchi-job-api/models/api"
 	"9itchi-job-api/models/db"
 	"9itchi-job-api/repositories"
+	"9itchi-job-api/utils"
 )
 
 // PreferencesService keeps what each student wants and counts the offers that fit it (screen 1.3).
@@ -27,11 +29,18 @@ type PreferencesService interface {
 type preferencesService struct {
 	repo repositories.PreferencesRepository
 	jobs repositories.JobRepository
-	now  func() time.Time
+	// events announces the first time a student says what they look for; nil announces nothing.
+	events core.Publisher
+	now    func() time.Time
 }
 
-func NewPreferencesService(repo repositories.PreferencesRepository, jobs repositories.JobRepository) PreferencesService {
-	return &preferencesService{repo: repo, jobs: jobs, now: time.Now}
+// NewPreferencesService builds the service. events is optional (at most one): without it nothing is announced.
+func NewPreferencesService(repo repositories.PreferencesRepository, jobs repositories.JobRepository, events ...core.Publisher) PreferencesService {
+	s := &preferencesService{repo: repo, jobs: jobs, now: time.Now}
+	if len(events) > 0 {
+		s.events = events[0]
+	}
+	return s
 }
 
 // clean trims, drops blanks and duplicates (case-insensitive), keeping the first spelling.
@@ -159,12 +168,21 @@ func (s *preferencesService) Save(ctx context.Context, userID string, in api.Pre
 	for i, d := range p.Durations {
 		durations[i] = int16(d)
 	}
+	// Known before the save: whether these are the student's first answers (the step « said what they look for »
+	// of the statistics). A lookup that fails counts as not first: the figure is lost, the save goes on.
+	_, getErr := s.repo.Get(ctx, userID)
+	first := errors.Is(getErr, repositories.ErrNotFound)
 	saved, err := s.repo.Save(ctx, &db.Preferences{
 		UserID: userID, Topics: p.Topics, Skills: p.Skills, Places: p.Places, WorkModes: p.WorkModes,
 		StartMonth: start, Durations: durations,
 	})
 	if err != nil {
 		return nil, internalError("preferences save", err)
+	}
+	if first && s.events != nil {
+		if err := s.events.Publish(ctx, core.EventPreferencesFirstSaved, map[string]any{"user_id": userID}); err != nil {
+			utils.Logger.Logger.Warnw("publish event", "event", core.EventPreferencesFirstSaved, "error", err)
+		}
 	}
 	res := toAPI(saved)
 	return &res, nil

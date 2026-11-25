@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"9itchi-job-api/models/db"
+	"9itchi-job-api/repositories"
 )
 
 // PreferencesRepository is a hand-written mock of repositories.PreferencesRepository.
@@ -14,6 +15,9 @@ type PreferencesRepository struct {
 }
 
 func (m *PreferencesRepository) Get(ctx context.Context, userID string) (*db.Preferences, error) {
+	if m.GetFn == nil {
+		return nil, repositories.ErrNotFound
+	}
 	return m.GetFn(ctx, userID)
 }
 

@@ -32,6 +32,8 @@ type Clients struct {
 func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Services {
 	aiClient := ai.New(config.AiAPIURL, config.InternalAPIKey)
 	reader := feeds.NewReader(config.CollectorUserAgent)
+	// One publisher for the whole service.
+	events := core.NewPublisher(config.RabbitMQURL)
 	return &Services{
 		Erase:       NewEraseService(repos.Erase),
 		Collect:     NewCollectService(repos.Source, repos.Job, reader, aiClient),
@@ -39,8 +41,8 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 		BookAdmin:   NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL),
 		Job:         NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source),
 		Book:        NewBookService(repos.Book, repos.Job, repos.Prefs),
-		Preferences: NewPreferencesService(repos.Prefs, repos.Job),
-		Alert:       NewAlertService(repos.Alert, repos.Job, core.NewPublisher(config.RabbitMQURL)),
+		Preferences: NewPreferencesService(repos.Prefs, repos.Job, events),
+		Alert:       NewAlertService(repos.Alert, repos.Job, events),
 		Clients: &Clients{
 			Ai:      aiClient,
 			Account: account.New(config.AccountAPIURL, config.InternalAPIKey),

@@ -18,6 +18,8 @@ const (
 	EventJobClosingSoon      = "job.closing_soon"
 	EventSubscriptionCreated = "subscription.created"
 	EventPaymentCompleted    = "payment.completed"
+	// EventPreferencesFirstSaved: a student said what they are looking for, for the first time (once per student).
+	EventPreferencesFirstSaved = "preferences.first_saved"
 )
 
 // Publisher sends domain events. Swap LogPublisher for a RabbitMQ implementation without touching services.
