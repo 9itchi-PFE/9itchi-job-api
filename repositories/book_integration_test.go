@@ -243,8 +243,16 @@ func TestImportedBook(t *testing.T) {
 	}
 	j2 := topic("NP-02", 3, nil, "court")
 	j1 := topic("NP-01", 2, []string{"Kotlin"}, "Tu conçois un module de synchronisation.")
+	var before time.Time
+	require.NoError(t, store.Conn(ctx).QueryRow(ctx, `UPDATE pfe_books SET updated_at = now() - interval '1 hour' WHERE id = $1 RETURNING updated_at`, b.ID).Scan(&before))
+	require.NoError(t, books.Touch(ctx, b.ID))
+	var touched time.Time
+	require.NoError(t, store.Conn(ctx).QueryRow(ctx, `SELECT updated_at FROM pfe_books WHERE id = $1`, b.ID).Scan(&touched))
+	assert.True(t, touched.After(before.Add(50*time.Minute)), "a reading that starts moves the book's clock")
+
 	require.NoError(t, books.Finish(ctx, b.ID, db.BookDraft, db.BookErrPartial))
 	require.NoError(t, books.Finish(ctx, b.ID, db.BookFailed, db.BookErrAI), "only a book being read changes")
+	require.NoError(t, books.Touch(ctx, b.ID), "touching a book already read changes nothing")
 
 	got, err := books.AdminGet(ctx, b.ID)
 	require.NoError(t, err)
