@@ -53,6 +53,8 @@ type JobSummaryResponse struct {
 	Places         *int      `json:"places"`
 	Topic          *string   `json:"topic"`
 	Saved          bool      `json:"saved"`
+	// MatchScore is how well the student's skills fit the offer (0-100); null when the student gave no skills.
+	MatchScore *int `json:"match_score"`
 }
 
 // JobListResponse is the paginated result of GET /jobs.

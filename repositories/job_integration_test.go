@@ -304,3 +304,54 @@ func TestPublicOffers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, got, 1)
 }
+
+func TestMatchScore(t *testing.T) {
+	store := newTestStore(t)
+	jobs, prefs := NewJobRepository(store), NewPreferencesRepository(store)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	add := func(title, desc string, skills []string) {
+		j := job(title, "Acme", "Tunis", "internship", desc, now)
+		j.Skills = skills
+		_, _, err := jobs.Upsert(ctx, j)
+		require.NoError(t, err)
+	}
+	add("half", "", []string{"Go", "React"})
+	add("full", "", []string{"go"})
+	add("text", "Stage backend en Go avec Docker et Postgres", nil)
+	add("none", "Comptabilite", nil)
+
+	scores := func(f db.JobFilter) map[string]*int {
+		f.Limit = 10
+		rows, _, err := jobs.Search(ctx, f)
+		require.NoError(t, err)
+		out := map[string]*int{}
+		for _, r := range rows {
+			out[r.Title] = r.MatchScore
+		}
+		return out
+	}
+	for _, s := range scores(db.JobFilter{}) {
+		assert.Nil(t, s, "no skills: no score")
+	}
+	got := scores(db.JobFilter{MatchSkills: []string{"go"}})
+	assert.Equal(t, 50, *got["half"], "share of the offer's skills covered")
+	assert.Equal(t, 100, *got["full"])
+	assert.Equal(t, 100, *got["text"], "an offer without skills: the student's skills its text names")
+	assert.Equal(t, 0, *got["none"])
+
+	// The skills of the student's preferences count too.
+	user := "11111111-2222-4333-8444-555555555555"
+	_, err := prefs.Save(ctx, &db.Preferences{UserID: user, Skills: []string{"React", "Docker"}, Topics: []string{}, Places: []string{},
+		WorkModes: []string{}, Durations: []int16{}})
+	require.NoError(t, err)
+	got = scores(db.JobFilter{UserID: user, MatchSkills: []string{"go"}})
+	assert.Equal(t, 100, *got["half"])
+	assert.Equal(t, 67, *got["text"], "go and docker of 3 skills")
+	rows, _, err := jobs.Search(ctx, db.JobFilter{UserID: user, Order: db.OrderMatch, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 4)
+	assert.ElementsMatch(t, []string{"half", "text"}, []string{rows[0].Title, rows[1].Title}, "sort=match uses the preferences' skills alone")
+	assert.Equal(t, 50, *rows[1].MatchScore)
+	assert.Equal(t, 0, *rows[3].MatchScore)
+}

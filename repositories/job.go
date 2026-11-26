@@ -65,6 +65,12 @@ const jobColumns = `id, title, company, location, contract_type, source_url, sou
   stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, ref, pdf_page, places, topic, apply_email,
   review_status, origin, source_id, reviewed_at, created_at, updated_at`
 
+// matchExpr is how well the student's skills (me.ss) fit an offer, 0-100, NULL when the student has none: the share of
+// the offer's skills they cover, or, for an offer listing no skills, how many of them its text names (out of at most 5).
+const matchExpr = `CASE WHEN cardinality(me.ss) = 0 THEN NULL
+  WHEN cardinality(skills) > 0 THEN round(100.0 * (SELECT count(*) FROM unnest(skills) sk WHERE lower(sk) = ANY(me.ss)) / cardinality(skills))::int
+  ELSE least(100, round(100.0 * (SELECT count(*) FROM unnest(me.ss) s WHERE search @@ plainto_tsquery('simple', s)) / least(cardinality(me.ss), 5)))::int END`
+
 // likeEscaper escapes ILIKE wildcards in user input.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
@@ -171,6 +177,12 @@ func filterJobs(q *query, f db.JobFilter) string {
 	if f.VisibleSince != nil {
 		q.conds = append(q.conds, "COALESCE(reviewed_at, created_at) >= "+q.arg(*f.VisibleSince))
 	}
+	if f.SourceID != "" {
+		q.conds = append(q.conds, "source_id = "+q.arg(f.SourceID))
+	}
+	if f.Origin != "" {
+		q.conds = append(q.conds, "origin = "+q.arg(f.Origin))
+	}
 	if f.SavedOnly && f.UserID != "" {
 		q.conds = append(q.conds, "EXISTS (SELECT 1 FROM saved_jobs s WHERE s.job_id = jobs.id AND s.user_id = "+q.arg(f.UserID)+")")
 	}
@@ -197,6 +209,12 @@ func (r *jobRepository) Search(ctx context.Context, f db.JobFilter) ([]*db.JobSu
 	if f.UserID != "" {
 		saved = "EXISTS (SELECT 1 FROM saved_jobs s WHERE s.job_id = jobs.id AND s.user_id = " + q.arg(f.UserID) + ") AS saved"
 	}
+	// me.ss is the student's skills: the CV skills given and those of the preferences, lower-cased.
+	skills := q.arg(skillsOrEmpty(f.MatchSkills)) + "::text[]"
+	if f.UserID != "" {
+		skills += " || COALESCE((SELECT p.skills FROM job_preferences p WHERE p.user_id = " + q.arg(f.UserID) + "), '{}'::text[])"
+	}
+	me := " CROSS JOIN (SELECT ARRAY(SELECT DISTINCT lower(trim(x)) FROM unnest(" + skills + ") x WHERE trim(x) <> '') AS ss) me"
 	order := "posted_at DESC, id"
 	switch {
 	case f.Order == db.OrderRelevance && qParam != "":
@@ -205,12 +223,10 @@ func (r *jobRepository) Search(ctx context.Context, f db.JobFilter) ([]*db.JobSu
 		order = "pdf_page ASC NULLS LAST, ref ASC NULLS LAST, title, id"
 	case f.Order == db.OrderClosing:
 		order = "closes_on ASC NULLS LAST, posted_at DESC, id"
-	case f.Order == db.OrderMatch && len(f.MatchSkills) > 0:
-		m := q.arg(f.MatchSkills)
-		order = "(SELECT count(*) FROM unnest(skills) sk WHERE lower(sk) = ANY(" + m + "::text[]))::float8 / greatest(cardinality(skills), 1) DESC," +
-			" closes_on ASC NULLS LAST, posted_at DESC, id"
+	case f.Order == db.OrderMatch && (len(f.MatchSkills) > 0 || f.UserID != ""):
+		order = "match_score DESC NULLS LAST, closes_on ASC NULLS LAST, posted_at DESC, id"
 	}
-	stmt := "SELECT " + summaryColumns + ", " + saved + " FROM jobs" + where +
+	stmt := "SELECT " + summaryColumns + ", " + saved + ", " + matchExpr + " AS match_score FROM jobs" + me + where +
 		" ORDER BY " + order + " LIMIT " + q.arg(f.Limit) + " OFFSET " + q.arg(f.Offset)
 	rows, err := r.store.Conn(ctx).Query(ctx, stmt, q.args...)
 	if err != nil {
@@ -491,7 +507,7 @@ ORDER BY updated_at DESC, id LIMIT $2`, openOn, limit)
 func (r *jobRepository) PublicOffers(ctx context.Context, openOn time.Time, limit int) ([]*db.JobSummary, error) {
 	ctx, cancel := QueryTimeout(ctx)
 	defer cancel()
-	rows, err := r.store.Conn(ctx).Query(ctx, "SELECT "+summaryColumns+", false AS saved FROM jobs "+
+	rows, err := r.store.Conn(ctx).Query(ctx, "SELECT "+summaryColumns+", false AS saved, NULL::int AS match_score FROM jobs "+
 		"WHERE review_status = 'published' AND (closes_on IS NULL OR closes_on >= $1::date) "+
 		"ORDER BY posted_at DESC, id LIMIT $2", openOn, limit)
 	if err != nil {

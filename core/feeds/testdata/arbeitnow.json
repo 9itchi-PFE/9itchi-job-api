@@ -1,0 +1,55 @@
+{
+ "data": [
+  {
+   "slug": "praktikantin-cfo-office-hamburg-323830",
+   "company_name": "1KOMMA5˚",
+   "title": "Praktikant:in - CFO Office (m/w/d)",
+   "description": "<h2>1KOMMA5°</h2>\n<p>Bei <strong>1KOMMA5°</strong> verfolgen wir eine Vision: <strong>Living on wind and sunlight forever for free</strong>. Dafür bauen wir mit Heartbeat AI das Energiesystem der Zukunft. Bist du dabei?<br>Wir bringen regionales Handwerk und skalierbare Software zusammen: Solar, Speicher, Wärmepumpe und E-Mobilität denken wir nicht einzeln, sondern steuern sie als intelligentes, i",
+   "remote": false,
+   "url": "https://www.arbeitnow.com/jobs/companies/1komma50/praktikantin-cfo-office-hamburg-323830",
+   "tags": [
+    "Finance"
+   ],
+   "job_types": [
+    "Praktikum",
+    "internship",
+    "berufseinstieg"
+   ],
+   "location": "Hamburg",
+   "created_at": 1795710667
+  },
+  {
+   "slug": "lead-developer-software-architektur-berlin-194864",
+   "company_name": "ehotel AG",
+   "title": "Lead Developer Software-Architektur (m/w/d)",
+   "description": "<p>Bei ehotel® glauben wir, dass unser Erfolg auf den Menschen basiert, die bei uns arbeiten. Wir fördern eine Arbeitsumgebung, in der Wertschätzung, Innovation und Zusammenarbeit an erster Stelle stehen. Als wachsendes Unternehmen bieten wir spannende Karrieremöglichkeiten in verschiedenen Bereichen und suchen nach motivierten Talenten, die mit uns gemeinsam wachsen möchten.</p><p>Unsere Mission ",
+   "remote": false,
+   "url": "https://www.arbeitnow.com/jobs/companies/ehotel-ag/lead-developer-software-architektur-berlin-194864",
+   "tags": [
+    "Software Development"
+   ],
+   "job_types": [
+    "Unbefristeter arbeitsvertrag",
+    "teamleitung"
+   ],
+   "location": "Berlin",
+   "created_at": 1795710666
+  }
+ ],
+ "links": {
+  "first": "https://www.arbeitnow.com/api/job-board-api?page=1",
+  "last": null,
+  "prev": null,
+  "next": "https://www.arbeitnow.com/api/job-board-api?page=2"
+ },
+ "meta": {
+  "current_page": 1,
+  "current_page_url": "https://www.arbeitnow.com/api/job-board-api?page=1",
+  "from": 1,
+  "path": "https://www.arbeitnow.com/api/job-board-api",
+  "per_page": 300,
+  "to": 300,
+  "terms": "This is a free public API for jobs, please do not abuse. I would appreciate linking back to the site. By using the API, you agree to the terms of service present on Arbeitnow.com. For commercial use, please get in touch and propose a monthly fee in €. In general, donations are welcome: https://paypal.me/adithyasri",
+  "info": "Jobs are updated every hour and order by the `created_at` timestamp. Use `?page=` to paginate. Read more information here: https://www.arbeitnow.com/blog/job-board-api"
+ }
+}

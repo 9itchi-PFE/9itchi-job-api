@@ -52,6 +52,15 @@ func TestReviewList(t *testing.T) {
 	require.Nil(t, apiErr)
 	assert.NotNil(t, jobs.Filters[0].ClosedBefore)
 
+	jobs.Filters = nil
+	_, apiErr = newReview(jobs, &fakeExtractor{}).List(context.Background(), api.ReviewQuery{SourceID: strings.ToUpper(sourceID), Origin: db.OriginBoard})
+	require.Nil(t, apiErr)
+	require.Len(t, jobs.Filters, 3)
+	for _, f := range jobs.Filters {
+		assert.Equal(t, sourceID, f.SourceID, "the list and its badges keep one source")
+		assert.Equal(t, db.OriginBoard, f.Origin)
+	}
+
 	jobs.SearchFn = func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) { return nil, 0, errors.New("down") }
 	_, apiErr = newReview(jobs, &fakeExtractor{}).List(context.Background(), api.ReviewQuery{})
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
