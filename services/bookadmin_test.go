@@ -479,3 +479,22 @@ func TestImportBookWaitsForAReadingSlot(t *testing.T) {
 		assert.Equal(t, [2]string{db.BookFailed, db.BookErrAI}, e.books.Finished)
 	})
 }
+
+func TestBooksHealth(t *testing.T) {
+	e := newBookEnv()
+	var since, before time.Time
+	e.books.ImportHealthFn = func(_ context.Context, failedSince, stuckBefore time.Time) (int, int, error) {
+		since, before = failedSince, stuckBefore
+		return 2, 1, nil
+	}
+	h, apiErr := e.svc.Health(context.Background())
+	require.Nil(t, apiErr)
+	assert.Equal(t, api.BooksHealthResponse{FailedLast24h: 2, Stuck: 1}, *h)
+	assert.Equal(t, fixedNow.Add(-24*time.Hour), since)
+	assert.Equal(t, fixedNow.Add(-stuckAfter), before, "stuck: what « Réessayer » may take over")
+
+	e.books.ImportHealthFn = func(context.Context, time.Time, time.Time) (int, int, error) { return 0, 0, errors.New("db down") }
+	_, apiErr = e.svc.Health(context.Background())
+	require.NotNil(t, apiErr)
+	assert.Equal(t, 500, apiErr.Code)
+}

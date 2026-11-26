@@ -376,3 +376,22 @@ func anyID(t *testing.T, store *Store, title string) string {
 	require.NoError(t, store.Conn(context.Background()).QueryRow(context.Background(), `SELECT id::text FROM jobs WHERE title = $1`, title).Scan(&id), title)
 	return id
 }
+
+func TestBookImportHealth(t *testing.T) {
+	store := newTestStore(t)
+	books := NewBookRepository(store)
+	ctx := context.Background()
+	mk := func(status, ago string) {
+		_, err := store.Conn(ctx).Exec(ctx, `INSERT INTO pfe_books (company, title, year, published_on, status, updated_at) VALUES ('Acme', 'PFE book', 2027, current_date, $1, now() - $2::interval)`, status, ago)
+		require.NoError(t, err)
+	}
+	mk("failed", "1 hour")
+	mk("failed", "3 days")
+	mk("importing", "2 hours")
+	mk("importing", "1 minute")
+	mk("draft", "1 hour")
+	failed, stuck, err := books.ImportHealth(ctx, time.Now().Add(-24*time.Hour), time.Now().Add(-time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, 1, failed, "only the last day")
+	assert.Equal(t, 1, stuck, "only a reading older than the limit")
+}

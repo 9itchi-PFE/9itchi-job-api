@@ -25,6 +25,7 @@ type BookRepository struct {
 	EditFn           func(ctx context.Context, id string, e db.BookEdit) error
 	PublishFn        func(ctx context.Context, id string, jobIDs []string, by string, day time.Time) (bool, error)
 	DeleteFn         func(ctx context.Context, id string) error
+	ImportHealthFn   func(ctx context.Context, failedSince, stuckBefore time.Time) (int, int, error)
 	// Meta is what SetMeta was last given; Finished is the last (status, code) of Finish.
 	Meta     *db.Book
 	Finished [2]string
@@ -112,4 +113,8 @@ func (m *BookRepository) Publish(ctx context.Context, id string, jobIDs []string
 
 func (m *BookRepository) Delete(ctx context.Context, id string) error {
 	return m.DeleteFn(ctx, id)
+}
+
+func (m *BookRepository) ImportHealth(ctx context.Context, failedSince, stuckBefore time.Time) (int, int, error) {
+	return m.ImportHealthFn(ctx, failedSince, stuckBefore)
 }

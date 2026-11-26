@@ -49,6 +49,9 @@ type BookRepository interface {
 	Publish(ctx context.Context, id string, jobIDs []string, by string, day time.Time) (ok bool, err error)
 	// Delete removes a book that was never published, its PDF and its topics. ErrConflict for a published book.
 	Delete(ctx context.Context, id string) error
+	// ImportHealth counts the books whose reading failed since failedSince, and those still being read since before
+	// stuckBefore (for the watch).
+	ImportHealth(ctx context.Context, failedSince, stuckBefore time.Time) (failed, stuck int, err error)
 }
 
 type bookRepository struct {
@@ -57,6 +60,16 @@ type bookRepository struct {
 
 func NewBookRepository(store *Store) BookRepository {
 	return &bookRepository{store: store}
+}
+
+func (r *bookRepository) ImportHealth(ctx context.Context, failedSince, stuckBefore time.Time) (failed, stuck int, err error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	err = r.store.Conn(ctx).QueryRow(ctx, `
+SELECT count(*) FILTER (WHERE status = 'failed' AND updated_at >= $1),
+       count(*) FILTER (WHERE status = 'importing' AND updated_at < $2)
+FROM pfe_books`, failedSince, stuckBefore).Scan(&failed, &stuck)
+	return failed, stuck, MapError(err)
 }
 
 const bookColumns = `id, company, sector, city, title, summary, year, published_on, pdf_url, pages, status, import_error, imported_by, created_at, updated_at`
