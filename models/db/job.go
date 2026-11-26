@@ -68,6 +68,8 @@ type JobSummary struct {
 	CreatedAt      time.Time  `db:"created_at"`
 	// Saved is true when JobFilter.UserID saved this offer.
 	Saved bool `db:"saved"`
+	// MatchScore is how well the student's skills fit the offer (0-100); nil when the student has no skills.
+	MatchScore *int `db:"match_score"`
 }
 
 // Review states and origins of an offer.
@@ -82,6 +84,8 @@ const (
 	OriginSite = "site"
 	OriginLink = "link"
 	OriginBook = "book"
+	// OriginBoard: read on a job board or aggregator.
+	OriginBoard = "board"
 )
 
 // JobFilter holds validated search criteria for the repository.
@@ -117,10 +121,14 @@ type JobFilter struct {
 	// VisibleSince keeps offers that students could see from this time on: reviewed since then, or added since then
 	// when they needed no review (digest of new offers).
 	VisibleSince *time.Time
+	// SourceID and Origin keep the offers of one collected source, or of one origin (admin review queue).
+	SourceID string
+	Origin   string
 	// UserID fills JobSummary.Saved; with SavedOnly, only the offers this user saved are kept.
 	UserID    string
 	SavedOnly bool
-	// MatchSkills are the student's CV skills, lower-cased; Order "match" sorts by the share of an offer's skills they cover.
+	// MatchSkills are the student's CV skills, lower-cased. With the skills of UserID's preferences they give
+	// JobSummary.MatchScore, and Order "match" sorts by it.
 	MatchSkills []string
 	// Order is "" (newest first), "relevance" (needs Query), "closing" (closing soonest first), "match" or "book".
 	Order  string

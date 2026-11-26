@@ -1,0 +1,33 @@
+{
+  "metadata": {"total_results": 2, "truncated_results": 0, "truncated_companies": 0, "total_companies": 2},
+  "data": [
+    {
+      "id": 1234567,
+      "job_title": "Stagiaire PFE Data Engineer",
+      "url": "https://www.linkedin.com/jobs/view/987",
+      "final_url": "https://jobs.lever.co/epsilon/1",
+      "source_url": "https://www.linkedin.com/jobs/view/987",
+      "date_posted": "2026-11-21",
+      "description": "## Mission\n\nPipeline **Spark** pour le PFE.",
+      "remote": false,
+      "employment_statuses": ["internship", "full_time"],
+      "company": "Epsilon (deprecated)",
+      "company_object": {"name": "Epsilon", "domain": "epsilon.example"},
+      "location": "Tunis (deprecated)",
+      "locations": [{"display_name": "Tunis, Tunisia", "country_code": "TN"}]
+    },
+    {
+      "id": 1234568,
+      "job_title": "Stage Développement Web",
+      "url": "https://zeta.example/careers/2",
+      "final_url": null,
+      "date_posted": "2026-11-15",
+      "description": "React, Node.",
+      "remote": true,
+      "employment_statuses": [],
+      "company_object": {"name": "Zeta"},
+      "location": "Sfax",
+      "locations": []
+    }
+  ]
+}

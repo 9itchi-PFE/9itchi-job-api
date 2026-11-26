@@ -1,0 +1,87 @@
+{
+ "comments": "21/08/2026: Cursor pagination is now available and is the preferred way to page through the feed. Pass the nextCursor value from each response back as ?cursor=. It is faster than offset and will never return the same job twice. The offset parameter is deprecated and will be removed in a future release. 13/03/2026: The API has been updated to include the companySlug field in the response.",
+ "updatedAt": 1795713522,
+ "offset": 0,
+ "limit": 5,
+ "totalCount": 117680,
+ "nextCursor": "MjAyNi0xMS0yNlQxNzowNzoxOS44MjYwMjRafDI1ODc3ODE",
+ "jobs": [
+  {
+   "title": "Electrical Designer - Traffic Signal Design",
+   "excerpt": "SYSTRA Canada is part of the SYSTRA group, an international consulting and engineering group, a world leader in the design of transport infrastructures.",
+   "companyName": "SYSTRA",
+   "companySlug": "systra",
+   "companyLogo": "https://cdn-images.himalayas.app/utck2ucrlo3g72f033dgjxg0t8ko",
+   "employmentType": "Full Time",
+   "minSalary": 75000,
+   "maxSalary": 85000,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Mid-level"
+   ],
+   "currency": "CAD",
+   "locationRestrictions": [
+    "Canada"
+   ],
+   "timezoneRestrictions": [
+    -7,
+    -6,
+    -5,
+    -4,
+    -3.5
+   ],
+   "categories": [
+    "Electrical-Designer",
+    "Traffic-Signal-Design",
+    "Traffic-Engineer",
+    "Lighting-Designer",
+    "CAD-Designer"
+   ],
+   "parentCategories": [],
+   "description": "<p><a href=\"https://himalayas.app/companies/systra\">SYSTRA</a> Canada is part of the <a href=\"https://himalayas.app/companies/systra\">SYSTRA</a> group, an international consulting and engineering group, a world leader in the design of transport infrastructures. <a href=\"https://himalayas.app/companies/systra\">SYSTRA</a> Canada is an engineering and consulting firm whose primary focus is to offer t",
+   "pubDate": 1795713522,
+   "expiryDate": 1800897521,
+   "applicationLink": "https://himalayas.app/companies/systra/jobs/electrical-designer-traffic-signal-design?utm_source=api",
+   "guid": "https://himalayas.app/companies/systra/jobs/electrical-designer-traffic-signal-design"
+  },
+  {
+   "title": "Associate Practice Optimization Partner",
+   "excerpt": "Thank you for considering a career at Ensemble!  Ensemble is a leading provider of technology-enabled revenue cycle management solutions for health systems, including hospitals and affiliated physician groups.",
+   "companyName": "Ensemble Health Partners",
+   "companySlug": "ensemble-health-partners",
+   "companyLogo": "https://cdn-images.himalayas.app/z399qx0drckr09g1y8640k87nfxn",
+   "employmentType": "Full Time",
+   "minSalary": 55500,
+   "maxSalary": 77500,
+   "salaryPeriod": "annual",
+   "seniority": [
+    "Mid-level"
+   ],
+   "currency": "USD",
+   "locationRestrictions": [
+    "United States"
+   ],
+   "timezoneRestrictions": [
+    -10,
+    -9,
+    -8,
+    -7,
+    -6,
+    -5,
+    14
+   ],
+   "categories": [
+    "Optimization-Consultant",
+    "Revenue-Cycle-Consultant",
+    "Healthcare-Operations-Consulting",
+    "Business-Process-Analyst"
+   ],
+   "parentCategories": [],
+   "description": "<h3>Thank you for considering a career at Ensemble!</h3><p>Ensemble is a leading provider of technology-enabled revenue cycle management solutions for health systems, including hospitals and affiliated physician groups. They offer end-to-end revenue cycle solutions as well as a comprehensive suite of point solutions to clients across the country.</p><p>Ensemble keeps communities healthy by keeping",
+   "pubDate": 1795713383,
+   "expiryDate": 1800897382,
+   "applicationLink": "https://himalayas.app/companies/ensemble-health-partners/jobs/associate-practice-optimization-partner-1229354023?utm_source=api",
+   "guid": "https://himalayas.app/companies/ensemble-health-partners/jobs/associate-practice-optimization-partner-1229354023"
+  }
+ ]
+}
