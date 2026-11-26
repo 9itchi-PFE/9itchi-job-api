@@ -79,6 +79,7 @@ func (s *reviewService) List(ctx context.Context, q api.ReviewQuery) (*api.Revie
 		tab = "pending"
 	}
 	f := s.tabFilter(tab)
+	f.SourceID, f.Origin = strings.ToLower(q.SourceID), q.Origin
 	f.Limit, f.Offset = size, (page-1)*size
 	rows, total, err := s.jobs.Search(ctx, f)
 	if err != nil {
@@ -91,6 +92,7 @@ func (s *reviewService) List(ctx context.Context, q api.ReviewQuery) (*api.Revie
 			continue
 		}
 		c := s.tabFilter(t)
+		c.SourceID, c.Origin = f.SourceID, f.Origin
 		if _, counts[t], err = s.jobs.Search(ctx, c); err != nil {
 			return nil, internalError("review counts", err)
 		}
