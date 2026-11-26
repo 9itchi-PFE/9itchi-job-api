@@ -31,6 +31,27 @@ type Clients struct {
 	Account *account.Client
 }
 
+// boardConfigs gives every board the queries and countries searched, and the keyed aggregators their key.
+func boardConfigs(c utils.AppConfig) map[string]feeds.BoardConfig {
+	out := map[string]feeds.BoardConfig{}
+	for _, kind := range feeds.BoardKinds {
+		out[kind] = feeds.BoardConfig{Queries: c.BoardQueries, Countries: c.BoardCountries}
+	}
+	set := func(kind, key, id string, countries []string) {
+		cfg := out[kind]
+		cfg.Key, cfg.ID = key, id
+		if len(countries) > 0 {
+			cfg.Countries = countries
+		}
+		out[kind] = cfg
+	}
+	set(feeds.Adzuna, c.AdzunaAppKey, c.AdzunaAppID, nil)
+	set(feeds.JSearch, c.JSearchAPIKey, "", nil)
+	set(feeds.TheirStack, c.TheirStackAPIKey, "", c.TheirStackCountries)
+	set(feeds.Careerjet, "", c.CareerjetAffID, nil)
+	return out
+}
+
 func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Services {
 	aiClient := ai.New(config.AiAPIURL, config.InternalAPIKey)
 	reader := feeds.NewReader(config.CollectorUserAgent)
@@ -38,7 +59,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	events := core.NewPublisher(config.RabbitMQURL)
 	return &Services{
 		Erase:       NewEraseService(repos.Erase),
-		Collect:     NewCollectService(repos.Source, repos.Job, reader, aiClient),
+		Collect:     NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), aiClient),
 		Review:      NewReviewService(repos.Job, aiClient),
 		BookAdmin:   NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL),
 		Job:         NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source),

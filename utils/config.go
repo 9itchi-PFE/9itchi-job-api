@@ -27,6 +27,14 @@ type AppConfig struct {
 	CollectorUserAgent string
 	// FrontendURL is where the app is served: the page of a book is the source link of its topics.
 	FrontendURL string
+	// Job boards (all optional): keys of the aggregators (a board without its key stays idle), and what boards search.
+	AdzunaAppID, AdzunaAppKey string
+	JSearchAPIKey             string
+	TheirStackAPIKey          string
+	CareerjetAffID            string
+	BoardQueries              []string
+	BoardCountries            []string
+	TheirStackCountries       []string
 }
 
 // LoadConfig loads configuration from environment variables.
@@ -46,6 +54,14 @@ func LoadConfig() AppConfig {
 		AccountAPIURL:          getStringWithDefault("ACCOUNT_API_URL", "http://9itchi-account-api:8081"),
 		CollectorUserAgent:     getStringWithDefault("COLLECTOR_USER_AGENT", "9itchiBot/1.0 (+https://9itchi.tn/bot)"),
 		FrontendURL:            getStringWithDefault("FRONTEND_URL", "http://localhost:3000"),
+		AdzunaAppID:            getStringWithDefault("ADZUNA_APP_ID", ""),
+		AdzunaAppKey:           getStringWithDefault("ADZUNA_APP_KEY", ""),
+		JSearchAPIKey:          getStringWithDefault("JSEARCH_API_KEY", ""),
+		TheirStackAPIKey:       getStringWithDefault("THEIRSTACK_API_KEY", ""),
+		CareerjetAffID:         getStringWithDefault("CAREERJET_AFFID", ""),
+		BoardQueries:           getListWithDefault("BOARD_QUERIES", "stage,internship,PFE,stagiaire"),
+		BoardCountries:         getListWithDefault("BOARD_COUNTRIES", "tn,fr"),
+		TheirStackCountries:    getListWithDefault("THEIRSTACK_COUNTRIES", ""),
 	}
 }
 
@@ -81,6 +97,17 @@ func getStringWithDefault(key, defaultValue string) string {
 func getIntWithDefault(key string, defaultValue int) int {
 	viper.SetDefault(key, defaultValue)
 	return viper.GetInt(key)
+}
+
+// getListWithDefault reads a comma-separated list, trimmed, without blanks.
+func getListWithDefault(key, defaultValue string) []string {
+	out := []string{}
+	for _, v := range strings.Split(getStringWithDefault(key, defaultValue), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func getBoolWithDefault(key string, defaultValue bool) bool {

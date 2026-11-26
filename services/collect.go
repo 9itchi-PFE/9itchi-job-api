@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"9itchi-job-api/core/feeds"
@@ -22,9 +23,13 @@ import (
 const (
 	// maxExtract bounds the offers sent to ai-api in one run (cost); the rest wait for the next run.
 	maxExtract = 60
-	// runTimeout bounds one source's collection.
+	// runTimeout bounds reading one source, then storing its offers.
 	runTimeout   = 15 * time.Minute
 	defaultEvery = 24
+	// parallelBoards bounds the boards read at the same time by RunDue.
+	parallelBoards = 4
+	// A source refusing its key is paused for maxPause; other failures pause it 2^fail_count hours, at most maxPause.
+	maxPause = 24 * time.Hour
 )
 
 // internshipRe spots an internship in a title or the start of a text, before any AI call.
@@ -33,6 +38,13 @@ var internshipRe = regexp.MustCompile(`(?i)\b(pfe|stages?|stagiaires?|intern(s|s
 // PostingReader reads a source's postings (core/feeds.Reader).
 type PostingReader interface {
 	Read(ctx context.Context, kind, board, careersURL string, places []string) ([]feeds.Posting, error)
+}
+
+// BoardReader reads one page of a job board from a cursor (core/feeds.BoardSet); Enabled is false for a board that
+// cannot run (not built, or its key is missing).
+type BoardReader interface {
+	Fetch(ctx context.Context, kind string, cursor int) (feeds.BoardResult, error)
+	Enabled(kind string) bool
 }
 
 // OfferExtractor reads one offer's fields (pkg/ai.Client).
@@ -60,16 +72,21 @@ type collectService struct {
 	sources repositories.SourceRepository
 	jobs    repositories.JobRepository
 	reader  PostingReader
+	boards  BoardReader
 	ai      OfferExtractor
 	now     func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
+	// extractMu sends one source's offers to ai-api at a time, even when boards are read in parallel.
+	extractMu sync.Mutex
 }
 
-func NewCollectService(sources repositories.SourceRepository, jobs repositories.JobRepository, reader PostingReader, extractor OfferExtractor) CollectService {
-	return &collectService{sources: sources, jobs: jobs, reader: reader, ai: extractor, now: time.Now, background: func(fn func(ctx context.Context)) {
-		go fn(context.Background())
-	}}
+func NewCollectService(sources repositories.SourceRepository, jobs repositories.JobRepository, reader PostingReader, boards BoardReader,
+	extractor OfferExtractor) CollectService {
+	return &collectService{sources: sources, jobs: jobs, reader: reader, boards: boards, ai: extractor, now: time.Now,
+		background: func(fn func(ctx context.Context)) {
+			go fn(context.Background())
+		}}
 }
 
 func toSource(s *db.Source) api.SourceResponse {
@@ -79,7 +96,8 @@ func toSource(s *db.Source) api.SourceResponse {
 	}
 	return api.SourceResponse{ID: s.ID, Company: s.Company, CareersURL: s.CareersURL, Kind: s.Kind, Board: s.Board, Places: places,
 		EveryHours: s.EveryHours, Enabled: s.Enabled, State: s.State, LastRunAt: s.LastRunAt, LastFound: s.LastFound, LastNew: s.LastNew,
-		LastError: s.LastError, Note: s.Note}
+		LastError: s.LastError, Note: s.Note, BlockedUntil: s.BlockedUntil, FailCount: s.FailCount, MonthlyCap: s.MonthlyCap,
+		CallsUsed: s.CallsUsed}
 }
 
 func (s *collectService) ListSources(ctx context.Context) (*api.SourcesResponse, *models.ApiError) {
@@ -118,7 +136,7 @@ func sourceFromRequest(req api.SourceRequest) (*db.Source, *models.ApiError) {
 	if b := strings.TrimSpace(req.Board); b != "" {
 		board = b
 	}
-	if kind != feeds.Page && board == "" {
+	if kind != feeds.Page && !feeds.IsBoard(kind) && board == "" {
 		return nil, badRequest("board is required for kind %s", kind)
 	}
 	every := req.EveryHours
@@ -127,7 +145,7 @@ func sourceFromRequest(req api.SourceRequest) (*db.Source, *models.ApiError) {
 	}
 	enabled := req.Enabled == nil || *req.Enabled
 	return &db.Source{Company: company, CareersURL: raw, Kind: kind, Board: board, Places: clean(req.Places), EveryHours: every,
-		Enabled: enabled, Note: strings.TrimSpace(req.Note)}, nil
+		Enabled: enabled, Note: strings.TrimSpace(req.Note), MonthlyCap: max(req.MonthlyCap, 0)}, nil
 }
 
 func (s *collectService) CreateSource(ctx context.Context, req api.SourceRequest) (*api.SourceResponse, *models.ApiError) {
@@ -211,49 +229,83 @@ func (s *collectService) RunDue(ctx context.Context) (*api.RunDueResponse, *mode
 	if err != nil {
 		return nil, internalError("due sources", err)
 	}
-	claimed := []*db.Source{}
+	sites, boards := []*db.Source{}, []*db.Source{}
 	for _, src := range due {
-		if src == nil {
+		if src == nil || (feeds.IsBoard(src.Kind) && !s.boards.Enabled(src.Kind)) {
 			continue
 		}
 		ok, err := s.sources.Claim(ctx, src.ID)
 		if err != nil {
 			return nil, internalError("claim source", err)
 		}
-		if ok {
-			claimed = append(claimed, src)
+		switch {
+		case !ok:
+		case feeds.IsBoard(src.Kind):
+			boards = append(boards, src)
+		default:
+			sites = append(sites, src)
 		}
 	}
-	if len(claimed) > 0 {
-		// One source after another: the sites are read gently and ai-api is not flooded.
+	if len(sites)+len(boards) > 0 {
 		s.background(func(bg context.Context) {
-			for _, src := range claimed {
+			// Boards are separate hosts: a few are read at once. Careers sites, one after another, are read gently.
+			var wg sync.WaitGroup
+			slots := make(chan struct{}, parallelBoards)
+			for _, src := range boards {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					slots <- struct{}{}
+					defer func() { <-slots }()
+					s.run(bg, src)
+				}()
+			}
+			for _, src := range sites {
 				s.run(bg, src)
 			}
+			wg.Wait()
 		})
 	}
-	return &api.RunDueResponse{Started: len(claimed)}, nil
+	return &api.RunDueResponse{Started: len(sites) + len(boards)}, nil
+}
+
+// tally is what one run found, stored and spent, and where a board starts next time.
+type tally struct {
+	found, inserted, dups int
+	cursor, calls         int
 }
 
 // run collects one claimed source and records the result; it never returns an error to a caller.
 func (s *collectService) run(ctx context.Context, src *db.Source) {
-	ctx, cancel := context.WithTimeout(ctx, runTimeout)
-	defer cancel()
-	found, inserted, dups, err := s.collect(ctx, src)
-	state, msg := db.SourceOK, ""
+	t, err := s.collect(ctx, src)
+	res := db.RunResult{State: db.SourceOK, Found: t.found, Inserted: t.inserted, Cursor: t.cursor, Calls: t.calls}
 	if err != nil {
-		state, msg = db.SourceError, runError(err)
+		res.State, res.Error = db.SourceError, runError(err)
+		res.FailCount, res.BlockedUntil = pause(err, src.FailCount, s.now().UTC())
 		utils.Logger.Logger.Warnw("collect source failed", "source", src.ID, "error", err)
 	}
 	// The run's own context may be spent: record with a fresh one.
 	rec, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
-	if err := s.sources.Finish(rec, src.ID, state, found, inserted, msg); err != nil {
+	if err := s.sources.Finish(rec, src.ID, res); err != nil {
 		utils.Logger.Logger.Errorw("finish source run", "source", src.ID, "error", err)
 	}
-	if err := s.sources.Record(rec, db.Run{SourceID: &src.ID, Kind: "collect", Found: found, Inserted: inserted, Duplicates: dups, Error: msg}); err != nil {
+	if err := s.sources.Record(rec, db.Run{SourceID: &src.ID, Kind: "collect", Found: t.found, Inserted: t.inserted, Duplicates: t.dups,
+		Error: res.Error}); err != nil {
 		utils.Logger.Logger.Errorw("record source run", "source", src.ID, "error", err)
 	}
+}
+
+// pause is the circuit breaker after a failed run: a refused key pauses the source for a day; any other failure for
+// 2^failures hours, at most a day. A successful run resets both (zero values).
+func pause(err error, failCount int, now time.Time) (int, *time.Time) {
+	fails := failCount + 1
+	wait := maxPause
+	if !errors.Is(err, feeds.ErrAuth) && fails < 5 {
+		wait = min(time.Duration(1<<fails)*time.Hour, maxPause)
+	}
+	until := now.Add(wait)
+	return fails, &until
 }
 
 // runError is the short message shown in « État » (no address, no stack).
@@ -263,6 +315,10 @@ func runError(err error) string {
 		return "Lecture refusée par robots.txt"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "Trop long : collecte arrêtée"
+	case errors.Is(err, feeds.ErrAuth):
+		return "Accès refusé : vérifier la clé ou les droits"
+	case errors.Is(err, feeds.ErrRateLimited):
+		return "Trop d'appels : reprise plus tard"
 	}
 	msg := err.Error()
 	if strings.Contains(msg, "status 404") || strings.Contains(msg, "unexpected response") {
@@ -279,39 +335,96 @@ func clip(s string, n int) string {
 }
 
 // collect reads one source and stores its new internships for review. Offers already known are not read again.
-func (s *collectService) collect(ctx context.Context, src *db.Source) (found, inserted, dups int, err error) {
-	postings, err := s.reader.Read(ctx, src.Kind, src.Board, src.CareersURL, src.Places)
+func (s *collectService) collect(ctx context.Context, src *db.Source) (tally, error) {
+	t := tally{cursor: src.Cursor}
+	readCtx, cancel := context.WithTimeout(ctx, runTimeout)
+	candidates, err := s.read(readCtx, src, &t)
+	cancel()
 	if err != nil {
-		return 0, 0, 0, err
+		return t, err
 	}
-	found = len(postings)
+	s.extractMu.Lock()
+	defer s.extractMu.Unlock()
+	storeCtx, cancel := context.WithTimeout(ctx, runTimeout)
+	defer cancel()
+	return t, s.store(storeCtx, src, candidates, &t)
+}
+
+// read returns a source's postings that may be internships. A careers page is read whole; a board, one page from its
+// cursor, then prefiltered.
+func (s *collectService) read(ctx context.Context, src *db.Source, t *tally) ([]feeds.Posting, error) {
 	candidates := []feeds.Posting{}
-	urls := []string{}
-	for _, p := range postings {
-		head := p.Title + "\n" + clip(p.Text, 2000)
-		if p.URL == "" || !internshipRe.MatchString(head) {
-			continue
+	if !feeds.IsBoard(src.Kind) {
+		postings, err := s.reader.Read(ctx, src.Kind, src.Board, src.CareersURL, src.Places)
+		if err != nil {
+			return nil, err
 		}
-		candidates = append(candidates, p)
+		t.found = len(postings)
+		for _, p := range postings {
+			if p.URL != "" && internshipRe.MatchString(p.Title+"\n"+clip(p.Text, 2000)) {
+				candidates = append(candidates, p)
+			}
+		}
+		return candidates, nil
+	}
+	res, err := s.boards.Fetch(ctx, src.Kind, src.Cursor)
+	t.calls = res.Calls
+	if err != nil {
+		return nil, err
+	}
+	t.found, t.cursor = len(res.Postings), max(res.Next, 0)
+	now := s.now()
+	for _, p := range res.Postings {
+		if ok, _ := keep(p, src, now); ok {
+			candidates = append(candidates, p)
+		}
+	}
+	return candidates, nil
+}
+
+// store sends the new candidates to ai-api and keeps the PFE offers for review.
+func (s *collectService) store(ctx context.Context, src *db.Source, candidates []feeds.Posting, t *tally) error {
+	board := feeds.IsBoard(src.Kind)
+	urls := make([]string, 0, len(candidates))
+	for _, p := range candidates {
 		urls = append(urls, p.URL)
 	}
 	known, err := s.jobs.KnownURLs(ctx, urls)
 	if err != nil {
-		return found, 0, 0, err
+		return err
+	}
+	limit, origin := maxExtract, db.OriginSite
+	if board {
+		limit, origin = maxBoardExtract, db.OriginBoard
 	}
 	today := s.now().UTC().Format("2006-01-02")
 	extracted := 0
 	for _, p := range candidates {
 		if known[p.URL] {
-			dups++
+			t.dups++
 			continue
 		}
-		if extracted >= maxExtract {
+		// A careers page is one company's; a board names the company of each offer and, for an aggregator, where it found it.
+		company, source := src.Company, src.Company
+		if board {
+			company, source = strings.TrimSpace(p.Company), firstOf(p.Source, src.Company)
+			if company == "" {
+				continue
+			}
+			same, err := s.jobs.GetByHash(ctx, JobHash(p.Title, company, p.Location))
+			if err != nil && !errors.Is(err, repositories.ErrNotFound) {
+				return err
+			}
+			if same != nil {
+				t.dups++
+				continue
+			}
+		}
+		if extracted >= limit {
 			break
 		}
 		extracted++
-		company := firstOf(p.Company, src.Company)
-		item := api.IngestJobItem{Title: p.Title, Company: src.Company, Location: p.Location, ContractType: "internship", SourceURL: p.URL,
+		item := api.IngestJobItem{Title: p.Title, Company: company, Location: p.Location, ContractType: "internship", SourceURL: p.URL,
 			Description: p.Text}
 		if p.PostedAt != nil {
 			item.PostedAt = p.PostedAt.Format(time.RFC3339)
@@ -319,7 +432,8 @@ func (s *collectService) collect(ctx context.Context, src *db.Source) (found, in
 		if p.Remote {
 			item.WorkMode = "remote"
 		}
-		offer, aiErr := s.ai.ExtractOffer(ctx, ai.ExtractRequest{Text: p.Title + "\n\n" + p.Text, Title: p.Title, Company: company, Location: p.Location, Today: today})
+		offer, aiErr := s.ai.ExtractOffer(ctx, ai.ExtractRequest{Text: p.Title + "\n\n" + p.Text, Title: p.Title, Company: firstOf(p.Company, company), Location: p.Location,
+			Today: today})
 		switch {
 		case aiErr == nil && !offer.IsPFE:
 			continue
@@ -330,23 +444,23 @@ func (s *collectService) collect(ctx context.Context, src *db.Source) (found, in
 		default:
 			utils.Logger.Logger.Warnw("extract offer", "source", src.ID, "error", aiErr)
 		}
-		job, reason := buildJob(src.Company, item, s.now())
+		job, reason := buildJob(source, item, s.now())
 		if job == nil {
 			utils.Logger.Logger.Infow("collected offer rejected", "source", src.ID, "reason", reason)
 			continue
 		}
-		job.ReviewStatus, job.Origin, job.SourceID = db.ReviewPending, db.OriginSite, &src.ID
+		job.ReviewStatus, job.Origin, job.SourceID = db.ReviewPending, origin, &src.ID
 		ins, _, err := s.jobs.Upsert(ctx, job)
 		if err != nil {
-			return found, inserted, dups, err
+			return err
 		}
 		if ins {
-			inserted++
+			t.inserted++
 		} else {
-			dups++
+			t.dups++
 		}
 	}
-	return found, inserted, dups, nil
+	return nil
 }
 
 // applyOffer adds what ai-api read; the source's own title, company and URL stay.
