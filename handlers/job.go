@@ -78,6 +78,24 @@ func PublicIndex(svc services.JobService) gin.HandlerFunc {
 	}
 }
 
+// PublicOffers: GET /public/offers (public) published open offers by page, for all, one city or one company.
+func PublicOffers(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var q api.PublicOffersQuery
+		if err := c.ShouldBindQuery(&q); err != nil {
+			models.FormatError(c, &models.ApiError{Code: http.StatusBadRequest, Error: errors.New("invalid query")})
+			return
+		}
+		result, apiErr := svc.PublicOffers(c.Request.Context(), q)
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.Header("Cache-Control", "public, max-age=600")
+		c.JSON(http.StatusOK, result)
+	}
+}
+
 // ApplyInfo: GET /internal/jobs/:id (internal) a published offer with the recruiter's address.
 func ApplyInfo(svc services.JobService) gin.HandlerFunc {
 	return func(c *gin.Context) {

@@ -15,6 +15,7 @@ type JobRepository struct {
 	DeleteOlderThanFn func(ctx context.Context, cutoff time.Time) (int64, error)
 	CountByBookFn     func(ctx context.Context, f db.JobFilter) (map[string]int, error)
 	PublicIndexFn     func(ctx context.Context, openOn time.Time, limit int) ([]db.JobIndexEntry, error)
+	PublicOffersFn    func(ctx context.Context, openOn time.Time, limit int) ([]*db.JobSummary, error)
 	SaveFn            func(ctx context.Context, userID, jobID string) (bool, error)
 	UnsaveFn          func(ctx context.Context, userID, jobID string) error
 	IsSavedFn         func(ctx context.Context, userID, jobID string) (bool, error)
@@ -106,4 +107,8 @@ func (m *JobRepository) Stats(ctx context.Context, since, today time.Time) (*db.
 
 func (m *JobRepository) PublicIndex(ctx context.Context, openOn time.Time, limit int) ([]db.JobIndexEntry, error) {
 	return m.PublicIndexFn(ctx, openOn, limit)
+}
+
+func (m *JobRepository) PublicOffers(ctx context.Context, openOn time.Time, limit int) ([]*db.JobSummary, error) {
+	return m.PublicOffersFn(ctx, openOn, limit)
 }
