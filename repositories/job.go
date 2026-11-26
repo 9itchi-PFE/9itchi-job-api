@@ -41,6 +41,9 @@ type JobRepository interface {
 	Upsert(ctx context.Context, j *db.Job) (inserted, updated bool, err error)
 	// DeleteOlderThan removes jobs posted before cutoff and returns the count.
 	DeleteOlderThan(ctx context.Context, cutoff time.Time) (int64, error)
+	// PublicIndex lists the published offers still open on day openOn (id and last change), newest change first, for
+	// the sitemap of the site.
+	PublicIndex(ctx context.Context, openOn time.Time, limit int) ([]db.JobIndexEntry, error)
 }
 
 type jobRepository struct {
@@ -458,4 +461,26 @@ FROM jobs`, since, today).Scan(&s.Online, &s.OnlineFromBook, &s.New24h, &s.Dupli
 		return nil, MapError(err)
 	}
 	return &s, nil
+}
+
+func (r *jobRepository) PublicIndex(ctx context.Context, openOn time.Time, limit int) ([]db.JobIndexEntry, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	rows, err := r.store.Conn(ctx).Query(ctx, `
+SELECT id::text, updated_at FROM jobs
+WHERE review_status = 'published' AND (closes_on IS NULL OR closes_on >= $1::date)
+ORDER BY updated_at DESC, id LIMIT $2`, openOn, limit)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	defer rows.Close()
+	out := []db.JobIndexEntry{}
+	for rows.Next() {
+		var e db.JobIndexEntry
+		if err := rows.Scan(&e.ID, &e.UpdatedAt); err != nil {
+			return nil, MapError(err)
+		}
+		out = append(out, e)
+	}
+	return out, MapError(rows.Err())
 }

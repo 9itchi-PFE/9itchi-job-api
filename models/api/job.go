@@ -117,6 +117,18 @@ type PublicJobResponse struct {
 	BookCompany string `json:"book_company"`
 	BookTitle   string `json:"book_title"`
 	Closed      bool   `json:"closed"`
+	// PostedAt is when the offer was posted (search engines show it as the date of the job posting).
+	PostedAt time.Time `json:"posted_at"`
+}
+
+// PublicJobIndexResponse is GET /public/jobs: the published offers still open, for the sitemap of the site.
+type PublicJobIndexResponse struct {
+	Items []PublicJobIndexItem `json:"items"`
+}
+
+type PublicJobIndexItem struct {
+	ID        string    `json:"id"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // JobCountsResponse feeds the offers screen header and tabs: « 214 sujets ouverts · 38 pour ton CV · 6 nouveaux aujourd'hui ».

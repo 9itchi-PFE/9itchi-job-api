@@ -232,3 +232,40 @@ func TestPFEFieldsRoundTripAndFilters(t *testing.T) {
 	_, _, err = repo.Upsert(ctx, bad)
 	assert.Error(t, err, "work_mode CHECK")
 }
+
+func TestPublicIndex(t *testing.T) {
+	store := newTestStore(t)
+	repo := NewJobRepository(store)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	past, future := today.AddDate(0, 0, -1), today.AddDate(0, 0, 10)
+
+	open := job("Ouvert", "Acme", "Sfax", "internship", "d", now)
+	open.ClosesOn = &future
+	noDate := job("Sans date", "Acme", "Sfax", "internship", "d", now)
+	closed := job("Ferme", "Acme", "Sfax", "internship", "d", now)
+	closed.ClosesOn = &past
+	pending := job("En attente", "Acme", "Sfax", "internship", "d", now)
+	pending.ReviewStatus = db.ReviewPending
+	for _, j := range []*db.Job{open, noDate, closed, pending} {
+		_, _, err := repo.Upsert(ctx, j)
+		require.NoError(t, err)
+	}
+
+	got, err := repo.PublicIndex(ctx, today, 10)
+	require.NoError(t, err)
+	ids := map[string]bool{}
+	for _, e := range got {
+		ids[e.ID] = true
+		assert.False(t, e.UpdatedAt.IsZero())
+	}
+	var openID, noDateID string
+	require.NoError(t, store.Conn(ctx).QueryRow(ctx, `SELECT id::text FROM jobs WHERE title = 'Ouvert'`).Scan(&openID))
+	require.NoError(t, store.Conn(ctx).QueryRow(ctx, `SELECT id::text FROM jobs WHERE title = 'Sans date'`).Scan(&noDateID))
+	assert.Equal(t, map[string]bool{openID: true, noDateID: true}, ids, "published and still open only")
+
+	got, err = repo.PublicIndex(ctx, today, 1)
+	require.NoError(t, err)
+	assert.Len(t, got, 1)
+}

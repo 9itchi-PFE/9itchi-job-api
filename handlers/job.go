@@ -65,6 +65,19 @@ func PublicJob(svc services.JobService) gin.HandlerFunc {
 	}
 }
 
+// PublicIndex: GET /public/jobs (public) the published offers still open, for the sitemap of the site.
+func PublicIndex(svc services.JobService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.PublicIndex(c.Request.Context())
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.Header("Cache-Control", "public, max-age=3600")
+		c.JSON(http.StatusOK, result)
+	}
+}
+
 // ApplyInfo: GET /internal/jobs/:id (internal) a published offer with the recruiter's address.
 func ApplyInfo(svc services.JobService) gin.HandlerFunc {
 	return func(c *gin.Context) {
