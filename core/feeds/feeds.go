@@ -4,6 +4,7 @@
 package feeds
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -113,6 +114,8 @@ type Reader struct {
 	LeverBase, LeverEUBase, GreenhouseBase, WorkableBase, SmartRecruitersBase string
 	// RecruiteeBase is a format string taking the board name.
 	RecruiteeBase string
+	// Keyed aggregators.
+	AdzunaBase, JSearchBase, TheirStackBase, CareerjetBase string
 
 	robots *robotsCache
 }
@@ -131,6 +134,10 @@ func NewReader(userAgent string) *Reader {
 		WorkableBase:        "https://apply.workable.com",
 		SmartRecruitersBase: "https://api.smartrecruiters.com",
 		RecruiteeBase:       "https://%s.recruitee.com",
+		AdzunaBase:          "https://api.adzuna.com",
+		JSearchBase:         "https://jsearch.p.rapidapi.com",
+		TheirStackBase:      "https://api.theirstack.com",
+		CareerjetBase:       "https://search.api.careerjet.net",
 	}
 }
 
@@ -197,14 +204,34 @@ func checkBoard(board string) error {
 
 // get fetches a URL and returns its body, bounded by MaxBytes.
 func (r *Reader) get(ctx context.Context, raw string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	return r.send(ctx, http.MethodGet, raw, nil, nil)
+}
+
+// send makes a request with extra headers (API keys) and an optional JSON body, and returns the response body,
+// bounded by MaxBytes. Errors name the host only: a URL can carry a key.
+func (r *Reader) send(ctx context.Context, method, raw string, header http.Header, body []byte) ([]byte, error) {
+	var in io.Reader
+	if body != nil {
+		in = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, raw, in)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("fetch %s: bad request", hostOf(raw))
 	}
 	req.Header.Set("User-Agent", r.UserAgent)
 	req.Header.Set("Accept-Language", "fr,en;q=0.8")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range header {
+		req.Header[http.CanonicalHeaderKey(k)] = v
+	}
 	resp, err := r.HTTP.Do(req)
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return nil, fmt.Errorf("fetch %s: %w", hostOf(raw), err)
 	}
 	defer resp.Body.Close()
@@ -220,7 +247,19 @@ func (r *Reader) get(ctx context.Context, raw string) ([]byte, error) {
 }
 
 func (r *Reader) getJSON(ctx context.Context, raw string, out any) error {
-	body, err := r.get(ctx, raw)
+	return r.sendJSON(ctx, http.MethodGet, raw, nil, nil, out)
+}
+
+// sendJSON makes a request (in, when not nil, is sent as JSON) and decodes the JSON response into out.
+func (r *Reader) sendJSON(ctx context.Context, method, raw string, header http.Header, in, out any) error {
+	var payload []byte
+	if in != nil {
+		var err error
+		if payload, err = json.Marshal(in); err != nil {
+			return err
+		}
+	}
+	body, err := r.send(ctx, method, raw, header, payload)
 	if err != nil {
 		return err
 	}

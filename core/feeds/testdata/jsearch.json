@@ -1,0 +1,40 @@
+{
+  "status": "OK",
+  "request_id": "7c1e3a52-0000-4000-8000-000000000000",
+  "parameters": {"query": "stage", "page": 1, "num_pages": 1, "date_posted": "month", "country": "fr"},
+  "data": [
+    {
+      "job_id": "abc123==",
+      "job_title": "Stage - Ingénieur DevOps",
+      "employer_name": "Gamma",
+      "employer_logo": null,
+      "job_publisher": "LinkedIn",
+      "job_employment_type": "Intern",
+      "job_employment_types": ["INTERN"],
+      "job_apply_link": "https://www.linkedin.com/jobs/view/123",
+      "job_apply_is_direct": false,
+      "job_description": "Vous rejoindrez l'équipe infrastructure.\nKubernetes, Terraform.",
+      "job_is_remote": false,
+      "job_posted_at": "6 days ago",
+      "job_posted_at_timestamp": 1763683200,
+      "job_posted_at_datetime_utc": "2026-11-20T00:00:00.000Z",
+      "job_location": "Paris, France",
+      "job_city": "Paris",
+      "job_state": "Île-de-France",
+      "job_country": "FR"
+    },
+    {
+      "job_id": "def456==",
+      "job_title": "Internship Backend",
+      "employer_name": "Delta",
+      "job_publisher": "",
+      "job_employment_type": "Intern",
+      "job_apply_link": "https://delta.example/jobs/1",
+      "job_description": "Go, PostgreSQL.",
+      "job_is_remote": true,
+      "job_posted_at_datetime_utc": "2026-11-19T08:30:00.000Z",
+      "job_city": "Lyon",
+      "job_country": "FR"
+    }
+  ]
+}
