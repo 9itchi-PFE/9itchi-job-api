@@ -240,3 +240,68 @@ func TestRobotsUnreadable(t *testing.T) {
 	require.NoError(t, err, "no robots.txt allows everything")
 	assert.Len(t, got, 1)
 }
+
+func TestOffer(t *testing.T) {
+	var robots int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/robots.txt":
+			atomic.AddInt32(&robots, 1)
+			fmt.Fprint(w, "User-agent: *\nDisallow: /private\n")
+		case "/ld":
+			fmt.Fprint(w, `<script type="application/ld+json">[{"@type":"JobPosting","title":"Stage PFE Cloud","hiringOrganization":{"name":"Vermeg"},
+			  "description":"<p>Kubernetes</p>"},{"@type":"JobPosting","title":"Second"}]</script>`)
+		case "/plain":
+			fmt.Fprint(w, `<html><head><title>Stage PFE Data</title></head><body><nav>Menu</nav><main><p>Sujet : tableaux de bord.</p></main></body></html>`)
+		case "/empty":
+			fmt.Fprint(w, `<html><body></body></html>`)
+		default:
+			t.Errorf("unexpected read of %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	r := newPublicReader("9itchibot/1.0", true)
+	ctx := context.Background()
+
+	p, err := r.Offer(ctx, srv.URL+"/ld#apply")
+	require.NoError(t, err)
+	assert.Equal(t, "Stage PFE Cloud", p.Title, "the first JobPosting")
+	assert.Equal(t, "Vermeg", p.Company)
+	assert.Equal(t, "Kubernetes", p.Text)
+
+	p, err = r.Offer(ctx, srv.URL+"/plain")
+	require.NoError(t, err)
+	assert.Empty(t, p.Title, "no structured data: no title, the text only")
+	assert.Equal(t, "Stage PFE Data\n\nSujet : tableaux de bord.", p.Text)
+	assert.EqualValues(t, 2, atomic.LoadInt32(&robots), "robots.txt is read again for each link")
+
+	_, err = r.Offer(ctx, srv.URL+"/empty")
+	assert.ErrorIs(t, err, ErrNoOffer)
+	_, err = r.Offer(ctx, srv.URL+"/private/x")
+	assert.ErrorIs(t, err, ErrBlocked)
+	_, err = r.Offer(ctx, "file:///etc/passwd")
+	assert.ErrorIs(t, err, ErrBadURL)
+}
+
+func TestPublicReaderRefusesPrivateAddresses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("a private address was read: %s", r.URL.Path)
+	}))
+	defer srv.Close()
+	r := NewPublicReader("9itchibot/1.0")
+	resp, err := r.HTTP.Get(srv.URL + "/jobs/1")
+	if resp != nil {
+		resp.Body.Close()
+	}
+	assert.ErrorIs(t, err, ErrPrivateAddress)
+	_, err = r.Offer(context.Background(), srv.URL+"/jobs/1")
+	assert.Error(t, err, "robots.txt cannot be read either, so nothing is")
+
+	for _, a := range []string{"127.0.0.1:443", "10.0.0.1:443", "172.16.0.1:80", "192.168.1.1:80", "169.254.169.254:80", "100.64.0.1:443",
+		"0.0.0.0:80", "0.1.2.3:80", "224.0.0.1:80", "[::1]:443", "[fd00::1]:443", "[fe80::1]:443", "[::ffff:127.0.0.1]:443", "8.8.8.8:8080"} {
+		assert.ErrorIs(t, checkPublic(a), ErrPrivateAddress, a)
+	}
+	for _, a := range []string{"8.8.8.8:443", "196.203.0.1:80", "[2001:4860:4860::8888]:443"} {
+		assert.NoError(t, checkPublic(a), a)
+	}
+}

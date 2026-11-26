@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
@@ -13,6 +14,44 @@ import (
 
 // offerLinkRe spots links to one offer on a careers page (English and French paths).
 var offerLinkRe = regexp.MustCompile(`(?i)/(jobs?|offres?|emplois?|careers?/[^/]+|o|postings?|stages?|vacanc(y|ies)|job_posting|opportunit(y|ies)|positions?)/[^/?#]+`)
+
+// ErrNoOffer is returned when an offer page has neither JobPosting data nor text.
+var ErrNoOffer = errors.New("no offer found on this page")
+
+// Offer reads the one offer page a student links to: its first schema.org JobPosting, else the page text (with the
+// page title when the text lacks it) and no Title, so callers can tell structured data from plain text.
+// robots.txt is read again on each call: nothing is kept between two links.
+func (r *Reader) Offer(ctx context.Context, rawURL string) (Posting, error) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return Posting{}, ErrBadURL
+	}
+	u.Fragment = ""
+	one := *r
+	one.robots = nil
+	if err := one.allowed(ctx, u); err != nil {
+		return Posting{}, err
+	}
+	body, err := one.get(ctx, u.String())
+	if err != nil {
+		return Posting{}, err
+	}
+	doc, err := html.Parse(bytes.NewReader(body))
+	if err != nil {
+		return Posting{}, err
+	}
+	if found := jobPostings(doc, u); len(found) > 0 {
+		return found[0], nil
+	}
+	text, title := mainText(doc), pageTitle(doc)
+	if !strings.Contains(text, title) {
+		text = join(title, text)
+	}
+	if text == "" {
+		return Posting{}, ErrNoOffer
+	}
+	return Posting{URL: u.String(), Text: text}, nil
+}
 
 // page reads a careers page: its schema.org JobPosting data, else the offer pages it links to and their JobPosting data.
 func (r *Reader) page(ctx context.Context, careersURL string) ([]Posting, error) {
