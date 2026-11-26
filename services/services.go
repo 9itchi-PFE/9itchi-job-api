@@ -21,6 +21,7 @@ type Services struct {
 	BookAdmin   BookAdminService
 	Alert       AlertService
 	Logo        LogoService
+	OfferRead   OfferReadService
 	Clients     *Clients
 }
 
@@ -45,6 +46,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 		Preferences: NewPreferencesService(repos.Prefs, repos.Job, events),
 		Alert:       NewAlertService(repos.Alert, repos.Job, events),
 		Logo:        NewLogoService(repos.Logo),
+		OfferRead:   NewOfferReadService(feeds.NewPublicReader(config.CollectorUserAgent), aiClient),
 		Clients: &Clients{
 			Ai:      aiClient,
 			Account: account.New(config.AccountAPIURL, config.InternalAPIKey),
