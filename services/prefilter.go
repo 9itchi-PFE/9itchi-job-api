@@ -31,7 +31,7 @@ func keep(p feeds.Posting, src *db.Source, now time.Time) (bool, string) {
 		return false, "not an internship"
 	case seniorRe.MatchString(p.Title):
 		return false, "senior"
-	case !feeds.InPlaces(src.Places)(p.Location) && !(p.Remote && feeds.InPlaces(src.Places)("remote")):
+	case !feeds.InPlaces(src.Places)(p.Location) && (!p.Remote || !feeds.InPlaces(src.Places)("remote")):
 		return false, "place"
 	case p.PostedAt != nil && now.Sub(*p.PostedAt) > maxBoardAge:
 		return false, "too old"
