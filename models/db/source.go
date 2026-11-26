@@ -18,8 +18,27 @@ type Source struct {
 	LastNew    int        `db:"last_new"`
 	LastError  string     `db:"last_error"`
 	Note       string     `db:"note"`
-	CreatedAt  time.Time  `db:"created_at"`
-	UpdatedAt  time.Time  `db:"updated_at"`
+	// Boards: where the next run starts, the pause after failures, and the monthly cap of paid calls (0 = none).
+	Cursor       int        `db:"cursor"`
+	BlockedUntil *time.Time `db:"blocked_until"`
+	FailCount    int        `db:"fail_count"`
+	MonthlyCap   int        `db:"monthly_cap"`
+	CallsMonth   *time.Time `db:"calls_month"`
+	CallsUsed    int        `db:"calls_used"`
+	CreatedAt    time.Time  `db:"created_at"`
+	UpdatedAt    time.Time  `db:"updated_at"`
+}
+
+// RunResult is what a run leaves on its source: its state and figures, the cursor, the pause and the paid calls made.
+type RunResult struct {
+	State        string
+	Found        int
+	Inserted     int
+	Error        string
+	Cursor       int
+	BlockedUntil *time.Time
+	FailCount    int
+	Calls        int
 }
 
 // Source states.

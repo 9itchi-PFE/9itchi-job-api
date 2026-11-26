@@ -47,7 +47,7 @@ func TestSourcesAndRuns(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok, "already running")
 
-	require.NoError(t, sources.Finish(ctx, s.ID, db.SourceOK, 12, 3, ""))
+	require.NoError(t, sources.Finish(ctx, s.ID, db.RunResult{State: db.SourceOK, Found: 12, Inserted: 3}))
 	got, err := sources.GetByID(ctx, s.ID)
 	require.NoError(t, err)
 	assert.Equal(t, db.SourceOK, got.State)
@@ -129,4 +129,79 @@ func TestSourcesAndRuns(t *testing.T) {
 	kept, err := jobs.GetByID(ctx, stored.ID)
 	require.NoError(t, err)
 	assert.Nil(t, kept.SourceID, "deleting a source keeps its offers")
+}
+
+func TestBoardSourcesDue(t *testing.T) {
+	store := newTestStore(t)
+	sources, jobs := NewSourceRepository(store), NewJobRepository(store)
+	ctx := context.Background()
+
+	all, err := sources.List(ctx)
+	require.NoError(t, err)
+	byKind := map[string]*db.Source{}
+	for _, s := range all {
+		byKind[s.Kind] = s
+	}
+	require.NotNil(t, byKind["remoteok"], "boards come with migration 0011")
+	assert.False(t, byKind["tanitjobs"].Enabled)
+	assert.False(t, byKind["theirstack"].Enabled)
+	assert.True(t, byKind["adzuna"].Enabled)
+
+	isDue := func(id string, now time.Time) bool {
+		due, err := sources.Due(ctx, now)
+		require.NoError(t, err)
+		for _, d := range due {
+			if d.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	now := time.Now().UTC()
+	b := byKind["remoteok"]
+	require.True(t, isDue(b.ID, now), "never run: due")
+
+	// A failed run pauses the board; the cursor and the calls are kept.
+	until := now.Add(2 * time.Hour)
+	require.NoError(t, sources.Finish(ctx, b.ID, db.RunResult{State: db.SourceError, Error: "x", Cursor: 4, BlockedUntil: &until, FailCount: 1, Calls: 2}))
+	got, err := sources.GetByID(ctx, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 4, got.Cursor)
+	assert.Equal(t, 1, got.FailCount)
+	assert.Equal(t, 2, got.CallsUsed)
+	require.NotNil(t, got.CallsMonth)
+	assert.False(t, isDue(b.ID, now.Add(time.Hour+30*time.Minute)), "paused")
+	got.EveryHours = 1
+	_, err = sources.Update(ctx, got)
+	require.NoError(t, err)
+	assert.False(t, isDue(b.ID, now.Add(time.Hour+30*time.Minute)), "paused, even past its frequency")
+	assert.True(t, isDue(b.ID, now.Add(3*time.Hour)), "due again after the pause")
+
+	// The calls of the month add up until the cap; a new month starts over.
+	require.NoError(t, sources.Finish(ctx, b.ID, db.RunResult{State: db.SourceOK, Cursor: 5, Calls: 3}))
+	got, err = sources.GetByID(ctx, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 5, got.CallsUsed)
+	assert.Nil(t, got.BlockedUntil)
+	assert.Zero(t, got.FailCount, "a successful run resets the breaker")
+	got.MonthlyCap = 5
+	_, err = sources.Update(ctx, got)
+	require.NoError(t, err)
+	later := now.Add(2 * time.Hour)
+	if later.Month() == now.Month() {
+		assert.False(t, isDue(b.ID, later), "cap reached this month")
+	}
+	assert.True(t, isDue(b.ID, now.AddDate(0, 1, 0)), "a new month starts over")
+
+	// A board offer can be stored, and the review queue filters by source and origin.
+	j := job("Stage PFE Go", "Acme", "Remote", "internship", "", now)
+	j.ReviewStatus, j.Origin, j.SourceID = db.ReviewPending, db.OriginBoard, &b.ID
+	_, _, err = jobs.Upsert(ctx, j)
+	require.NoError(t, err)
+	_, n, err := jobs.Search(ctx, db.JobFilter{Review: db.ReviewPending, SourceID: b.ID, Origin: db.OriginBoard})
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	_, n, err = jobs.Search(ctx, db.JobFilter{Review: db.ReviewPending, Origin: db.OriginSite})
+	require.NoError(t, err)
+	assert.Zero(t, n)
 }

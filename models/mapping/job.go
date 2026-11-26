@@ -61,6 +61,7 @@ func ToJobSummaryResponse(j *db.JobSummary) api.JobSummaryResponse {
 		Places:         j.Places,
 		Topic:          j.Topic,
 		Saved:          j.Saved,
+		MatchScore:     j.MatchScore,
 	}
 }
 

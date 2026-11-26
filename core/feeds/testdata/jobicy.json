@@ -1,0 +1,62 @@
+{
+ "apiVersion": "2.3.05",
+ "documentationUrl": "https://jobi.cy/apidocs",
+ "friendlyNotice": "Thanks for using Jobicy API! Please ensure Jobicy is clearly credited with a direct link to the source, and all application buttons redirect to the original job URL provided in this feed. That’s all! You might be building something amazing, we wish you the best of luck!",
+ "jobCount": 2,
+ "lastUpdate": "2026-11-26T15:04:35+00:00",
+ "nextCursor": "AwAAAABrCHkEAAAAAGsISkYAAAAAAAKCYJGStyjVOt7ULMvdFdHp_0xjGsH--7hP_G6cSgT0AUpI2bDeMSxOMu2bbW3Q9aqmArAya2UW_GwnlK23gKZIsCg",
+ "hasMore": true,
+ "appliedFilters": {
+  "count": 5
+ },
+ "jobs": [
+  {
+   "id": 164454,
+   "url": "https://jobicy.com/jobs/164454-talent-acquisition-partner-senior-recruiter-technical-and-product",
+   "jobSlug": "164454-talent-acquisition-partner-senior-recruiter-technical-and-product",
+   "jobTitle": "Talent Acquisition Partner/Senior Recruiter, Technical and Product",
+   "companyName": "D2L",
+   "companyLogo": "https://jobicy.com/data/server-nyc0409/galaxy/mercury/2025/06/0ac958a8-221.jpg",
+   "jobIndustry": [
+    "HR & Recruiting"
+   ],
+   "jobType": [
+    "Full-Time"
+   ],
+   "jobGeo": "Canada",
+   "jobLevel": "Senior",
+   "jobExcerpt": "D2L is a cloud company that is modernizing education and building the Future of Work. The old models of teaching and learning are in the midst of the largest transformation in history, and D2L is at the heart of that fundamental shift. New models of teaching and learning enable a personalized, student-centric experience – and&hellip;",
+   "jobDescription": "<p><a href=\"https://jobicy.com/company/d2l\" target=\"_blank\" rel=\"noopener\">D2L</a> is a cloud company that is modernizing education and building the Future of Work. The old models of teaching and learning are in the midst of the largest transformation in history, and D2L is at the heart of that fundamental shift. </p>\n<p>New models of teaching and learning enable a personalized, student-centric ex",
+   "pubDate": "2026-11-26T15:04:35+00:00",
+   "salaryMin": 80000,
+   "salaryMax": 95000,
+   "salaryCurrency": "CAD",
+   "salaryPeriod": "yearly"
+  },
+  {
+   "id": 164452,
+   "url": "https://jobicy.com/jobs/164452-agent-engineer-us-remote",
+   "jobSlug": "164452-agent-engineer-us-remote",
+   "jobTitle": "Agent Engineer - US Remote",
+   "companyName": "TRM Labs",
+   "companyLogo": "https://jobicy.com/data/server-nyc0409/galaxy/mercury/2025/06/34aa038c-221.png",
+   "jobIndustry": [
+    "Software Engineering"
+   ],
+   "jobType": [
+    "Full-Time"
+   ],
+   "jobGeo": "USA",
+   "jobLevel": "Senior",
+   "jobExcerpt": "Build a Safer World. TRM Labs provides AI-powered intelligence solutions that help public and private sector agencies investigate and disrupt crime. TRM's platforms enable investigators to trace illicit activity, build cases, and construct operating pictures of threat networks. Leading agencies and businesses worldwide rely on TRM to make the world safer and more secure. The&hellip;",
+   "jobDescription": "<h3>Build a Safer World.</h3>\n<p><a href=\"https://jobicy.com/company/trm-labs\" target=\"_blank\" rel=\"noopener\">TRM Labs</a> provides AI-powered intelligence solutions that help public and private sector agencies investigate and disrupt crime. TRM's platforms enable investigators to trace illicit activity, build cases, and construct operating pictures of threat networks. Leading agencies and busines",
+   "pubDate": "2026-11-26T15:03:58+00:00",
+   "salaryMin": 200000,
+   "salaryMax": 270000,
+   "salaryCurrency": "USD",
+   "salaryPeriod": "yearly"
+  }
+ ],
+ "statusCode": 200,
+ "success": true
+}

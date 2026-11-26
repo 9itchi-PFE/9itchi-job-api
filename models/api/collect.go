@@ -6,12 +6,14 @@ import "time"
 type SourceRequest struct {
 	Company    string   `json:"company" binding:"required,max=200"`
 	CareersURL string   `json:"careers_url" binding:"required,url,max=2000"`
-	Kind       string   `json:"kind" binding:"omitempty,oneof=lever lever_eu greenhouse recruitee workable smartrecruiters page"`
+	Kind       string   `json:"kind" binding:"omitempty,oneof=lever lever_eu greenhouse recruitee workable smartrecruiters page tanitjobs keejob remoteok remotive himalayas jobicy arbeitnow landingjobs weworkremotely adzuna jsearch theirstack careerjet"`
 	Board      string   `json:"board" binding:"max=100"`
 	Places     []string `json:"places" binding:"max=20,dive,max=60"`
 	EveryHours int      `json:"every_hours" binding:"omitempty,min=1,max=720"`
 	Enabled    *bool    `json:"enabled"`
 	Note       string   `json:"note" binding:"max=500"`
+	// MonthlyCap bounds the paid calls of a keyed board in a month (0 = no cap).
+	MonthlyCap int `json:"monthly_cap" binding:"min=0,max=1000000"`
 }
 
 // SourceResponse is one source with the result of its last run.
@@ -30,6 +32,11 @@ type SourceResponse struct {
 	LastNew    int        `json:"last_new"`
 	LastError  string     `json:"last_error"`
 	Note       string     `json:"note"`
+	// Boards: paused until blocked_until after fail_count failures; calls_used paid calls this month out of monthly_cap.
+	BlockedUntil *time.Time `json:"blocked_until"`
+	FailCount    int        `json:"fail_count"`
+	MonthlyCap   int        `json:"monthly_cap"`
+	CallsUsed    int        `json:"calls_used"`
 }
 
 // CollectStats are the four figures of the « Collectes » screen plus the offers waiting for review.
@@ -62,7 +69,10 @@ type ImportPostRequest struct {
 
 // ReviewQuery is GET /admin/jobs: the review tabs (« À vérifier », « Date dépassée », « Masquées »).
 type ReviewQuery struct {
-	Tab      string `form:"tab" binding:"omitempty,oneof=pending expired hidden"`
+	Tab string `form:"tab" binding:"omitempty,oneof=pending expired hidden"`
+	// SourceID and Origin narrow the list (and the badges) to one collected source or one origin.
+	SourceID string `form:"source_id" binding:"omitempty,uuid"`
+	Origin   string `form:"origin" binding:"omitempty,oneof=feed site link book board"`
 	Page     int    `form:"page" binding:"omitempty,min=1"`
 	PageSize int    `form:"page_size" binding:"omitempty,min=1,max=100"`
 }
