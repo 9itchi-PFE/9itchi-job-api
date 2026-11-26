@@ -29,6 +29,8 @@ type BookRepository struct {
 	Meta     *db.Book
 	Finished [2]string
 	MetaErr  error
+	// Touched counts the readings that started (Touch).
+	Touched int
 }
 
 func (m *BookRepository) Create(ctx context.Context, b *db.Book) (*db.Book, error) {
@@ -88,6 +90,11 @@ func (m *BookRepository) SetMeta(_ context.Context, _ string, b *db.Book) error 
 
 func (m *BookRepository) Finish(_ context.Context, _, status, errCode string) error {
 	m.Finished = [2]string{status, errCode}
+	return nil
+}
+
+func (m *BookRepository) Touch(context.Context, string) error {
+	m.Touched++
 	return nil
 }
 

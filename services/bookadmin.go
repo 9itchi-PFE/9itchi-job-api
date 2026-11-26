@@ -30,6 +30,11 @@ const (
 	importTimeout = 20 * time.Minute
 	// stuckAfter is how long a reading can go on before « Réessayer » may take it over (the instance died).
 	stuckAfter = importTimeout + 5*time.Minute
+	// maxParallelReads is how many books are read at once: importing a batch must not send dozens of calls to
+	// ai-api together. The others wait their turn, still « importing ».
+	maxParallelReads = 2
+	// queueWait bounds that wait; past it the book fails and can be read again with « Réessayer ».
+	queueWait = importTimeout
 	// maxAdminBooks bounds GET /admin/books.
 	maxAdminBooks = 200
 )
@@ -68,13 +73,17 @@ type bookAdminService struct {
 	now         func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
+	// slots limits the readings run at once (nil: no limit); queueWait is how long a reading waits for one.
+	slots     chan struct{}
+	queueWait time.Duration
 	// pdfs keeps the PDFs read lately, for viewers that ask for one byte range after another.
 	pdfs *pdfCache
 }
 
 func NewBookAdminService(books repositories.BookRepository, jobs repositories.JobRepository, extractor BookExtractor, frontendURL string) BookAdminService {
 	return &bookAdminService{books: books, jobs: jobs, ai: extractor, frontendURL: strings.TrimRight(frontendURL, "/"), now: time.Now,
-		background: func(fn func(ctx context.Context)) { go fn(context.Background()) }, pdfs: newPDFCache(time.Now)}
+		background: func(fn func(ctx context.Context)) { go fn(context.Background()) }, pdfs: newPDFCache(time.Now),
+		slots: make(chan struct{}, maxParallelReads), queueWait: queueWait}
 }
 
 func (s *bookAdminService) today() time.Time { return s.now().UTC().Truncate(24 * time.Hour) }
@@ -337,14 +346,34 @@ func pageRuns(pages []string, max, limit int) (runs [][]ai.BookPage, partial boo
 
 // read turns the pages of a book into topics to check and records how it went; it never returns an error to a caller.
 func (s *bookAdminService) read(ctx context.Context, b *db.Book, pages []string, given bool) {
+	if s.slots != nil {
+		wait := time.NewTimer(s.queueWait)
+		defer wait.Stop()
+		select {
+		case s.slots <- struct{}{}:
+			defer func() { <-s.slots }()
+		case <-wait.C:
+			s.finish(b.ID, db.BookFailed, db.BookErrAI)
+			return
+		}
+		rec, done := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := s.books.Touch(rec, b.ID); err != nil {
+			utils.Logger.Logger.Warnw("touch book import", "book", b.ID, "error", err)
+		}
+		done()
+	}
 	ctx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
 	status, code := s.extract(ctx, b, pages, given)
-	// The reading's own context may be spent: record with a fresh one.
+	s.finish(b.ID, status, code)
+}
+
+// finish records how a reading ended. The reading's own context may be spent: it records with a fresh one.
+func (s *bookAdminService) finish(id, status, code string) {
 	rec, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
-	if err := s.books.Finish(rec, b.ID, status, code); err != nil {
-		utils.Logger.Logger.Errorw("finish book import", "book", b.ID, "error", err)
+	if err := s.books.Finish(rec, id, status, code); err != nil {
+		utils.Logger.Logger.Errorw("finish book import", "book", id, "error", err)
 	}
 }
 

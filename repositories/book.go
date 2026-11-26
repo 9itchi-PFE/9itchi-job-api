@@ -35,6 +35,8 @@ type BookRepository interface {
 	GetFile(ctx context.Context, bookID string) (*db.BookFile, error)
 	// SetMeta fills what the reading of the PDF found about the book; an empty value keeps what is stored.
 	SetMeta(ctx context.Context, id string, b *db.Book) error
+	// Touch marks the moment a waiting book's reading really starts, so « Réessayer » counts its stuck time from there.
+	Touch(ctx context.Context, id string) error
 	// Finish ends a reading: the book becomes status with errCode. Only a book still being read changes.
 	Finish(ctx context.Context, id, status, errCode string) error
 	// ClaimRetry puts back to "importing" a book whose reading failed, or has been going on since before stuckBefore
@@ -254,6 +256,13 @@ func (r *bookRepository) Finish(ctx context.Context, id, status, errCode string)
 	defer cancel()
 	_, err := r.store.Conn(ctx).Exec(ctx,
 		`UPDATE pfe_books SET status = $2, import_error = $3, updated_at = now() WHERE id = $1 AND status = 'importing'`, id, status, errCode)
+	return MapError(err)
+}
+
+func (r *bookRepository) Touch(ctx context.Context, id string) error {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	_, err := r.store.Conn(ctx).Exec(ctx, `UPDATE pfe_books SET updated_at = now() WHERE id = $1 AND status = 'importing'`, id)
 	return MapError(err)
 }
 

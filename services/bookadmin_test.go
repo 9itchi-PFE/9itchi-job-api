@@ -453,3 +453,29 @@ func TestNames(t *testing.T) {
 	assert.Equal(t, "a b.pdf", cleanName("../../a\" b\n.pdf"))
 	assert.Equal(t, "book.pdf", cleanName(""))
 }
+
+func TestImportBookWaitsForAReadingSlot(t *testing.T) {
+	ctx := context.Background()
+	pdf := testpdf.Build("PFE Book 2027\nNovapay Systems", "Sujet NP-01\nSynchronisation hors ligne")
+
+	t.Run("with a free slot the reading starts, and its start is recorded", func(t *testing.T) {
+		e := newBookEnv()
+		e.svc.slots, e.svc.queueWait = make(chan struct{}, 1), time.Second
+		_, apiErr := e.svc.Import(ctx, bookAdmin, "novapay.pdf", pdf, "")
+		require.Nil(t, apiErr)
+		assert.Equal(t, 1, e.books.Touched)
+		assert.Len(t, e.ai.calls, 1)
+		assert.Empty(t, e.svc.slots, "the slot is given back")
+	})
+
+	t.Run("when every slot stays taken the book fails and can be read again", func(t *testing.T) {
+		e := newBookEnv()
+		e.svc.slots, e.svc.queueWait = make(chan struct{}, 1), 10*time.Millisecond
+		e.svc.slots <- struct{}{}
+		_, apiErr := e.svc.Import(ctx, bookAdmin, "novapay.pdf", pdf, "")
+		require.Nil(t, apiErr)
+		assert.Empty(t, e.ai.calls, "nothing is sent to ai-api")
+		assert.Zero(t, e.books.Touched)
+		assert.Equal(t, [2]string{db.BookFailed, db.BookErrAI}, e.books.Finished)
+	})
+}
