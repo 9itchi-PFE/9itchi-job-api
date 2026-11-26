@@ -202,3 +202,27 @@ func TestBookAdminHandlers(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.False(t, m.forStudent)
 }
+
+func TestBookPDFAnswersByteRangesAndItsETag(t *testing.T) {
+	m := &mockBookAdmin{}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/books/:id/pdf", BookPDF(m, true))
+
+	req := httptest.NewRequest(http.MethodGet, "/books/b/pdf", nil)
+	req.Header.Set("Range", "bytes=0-3")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusPartialContent, w.Code, "a viewer reads only the bytes of the pages it shows")
+	assert.Equal(t, "%PDF", w.Body.String())
+	assert.Equal(t, "bytes 0-3/10", w.Header().Get("Content-Range"))
+	assert.Equal(t, "application/pdf", w.Header().Get("Content-Type"))
+	etag := w.Header().Get("ETag")
+	assert.NotEmpty(t, etag)
+
+	req = httptest.NewRequest(http.MethodGet, "/books/b/pdf", nil)
+	req.Header.Set("If-None-Match", etag)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusNotModified, w.Code, "a PDF already read is not sent again")
+}

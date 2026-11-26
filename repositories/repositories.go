@@ -15,6 +15,7 @@ type Repositories struct {
 	Source SourceRepository
 	Alert  AlertRepository
 	Erase  EraseRepository
+	Logo   LogoRepository
 }
 
 // InitRepositories connects to PostgreSQL, applies migrations and builds the repositories.
@@ -34,6 +35,7 @@ func InitRepositories(ctx context.Context, config utils.AppConfig) (*Repositorie
 		Source: NewSourceRepository(store),
 		Alert:  NewAlertRepository(store),
 		Erase:  NewEraseRepository(store),
+		Logo:   NewLogoRepository(store),
 	}, nil
 }
 

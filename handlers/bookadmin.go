@@ -1,10 +1,13 @@
 package handlers
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"time"
 
 	"9itchi-job-api/models"
 	"9itchi-job-api/models/api"
@@ -146,7 +149,11 @@ func BookPDF(svc services.BookAdminService, forStudent bool) gin.HandlerFunc {
 		}
 		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": f.Filename}))
 		c.Header("X-Content-Type-Options", "nosniff")
-		c.Header("Cache-Control", "private, max-age=300")
-		c.Data(http.StatusOK, "application/pdf", f.Data)
+		c.Header("Cache-Control", "private, max-age=3600")
+		c.Header("Content-Type", "application/pdf")
+		// A book's PDF never changes: its id and size name it. ServeContent answers byte ranges (a viewer reads
+		// the pages it shows, not the whole file) and If-None-Match / If-Range.
+		c.Header("ETag", fmt.Sprintf(`"%s-%d"`, f.BookID, len(f.Data)))
+		http.ServeContent(c.Writer, c.Request, "", time.Time{}, bytes.NewReader(f.Data))
 	}
 }
