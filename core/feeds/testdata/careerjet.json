@@ -1,0 +1,30 @@
+{
+  "type": "JOBS",
+  "hits": 2,
+  "message": "2 matching jobs found",
+  "pages": 1,
+  "response_time": 0.322,
+  "jobs": [
+    {
+      "title": "Stage PFE <b>Java</b>",
+      "company": "Eta",
+      "locations": "Tunis",
+      "url": "https://jobviewtrack.com/fr-tn/job-1",
+      "description": "Projet de fin d'études Java/Spring…",
+      "date": "Sun,15 Nov 2026 19:13:43 GMT",
+      "salary": "",
+      "salary_min": null,
+      "salary_max": null,
+      "salary_currency_code": "",
+      "salary_type": ""
+    },
+    {
+      "title": "Stagiaire Marketing",
+      "company": "Theta",
+      "locations": "Sousse",
+      "url": "https://jobviewtrack.com/fr-tn/job-2",
+      "description": "Marketing digital.",
+      "date": "Fri, 13 Nov 2026 08:00:00 GMT"
+    }
+  ]
+}
