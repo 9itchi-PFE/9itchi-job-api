@@ -49,8 +49,20 @@ func (f *fakeExtractor) ExtractOffer(_ context.Context, req ai.ExtractRequest) (
 	return &ai.Offer{IsPFE: true}, nil
 }
 
+// fakeBoards is a BoardReader; a nil EnabledFn enables every board.
+type fakeBoards struct {
+	FetchFn   func(ctx context.Context, kind string, cursor int) (feeds.BoardResult, error)
+	EnabledFn func(kind string) bool
+}
+
+func (f *fakeBoards) Fetch(ctx context.Context, kind string, cursor int) (feeds.BoardResult, error) {
+	return f.FetchFn(ctx, kind, cursor)
+}
+
+func (f *fakeBoards) Enabled(kind string) bool { return f.EnabledFn == nil || f.EnabledFn(kind) }
+
 func newCollect(src *mocks.SourceRepository, jobs *mocks.JobRepository, r *fakeReader, x *fakeExtractor) *collectService {
-	return &collectService{sources: src, jobs: jobs, reader: r, ai: x, now: func() time.Time { return fixedNow },
+	return &collectService{sources: src, jobs: jobs, reader: r, boards: &fakeBoards{}, ai: x, now: func() time.Time { return fixedNow },
 		background: func(fn func(context.Context)) { fn(context.Background()) }}
 }
 

@@ -39,6 +39,10 @@ type Posting struct {
 	Text     string
 	PostedAt *time.Time
 	Remote   bool
+	// Contract is the job type a board gives (« Stage », "internship"...); Source names where an aggregator found the
+	// offer (kept as the offer's source). Both are empty for careers pages.
+	Contract string
+	Source   string
 }
 
 // ErrBlocked is returned when robots.txt does not allow reading a page.
@@ -46,6 +50,30 @@ var ErrBlocked = errors.New("robots.txt does not allow this page")
 
 // ErrBadURL is returned for a careers URL that is not an http(s) address.
 var ErrBadURL = errors.New("careers URL must be an http(s) address")
+
+// ErrAuth matches a response refusing the key or the access (401, 402, 403); ErrRateLimited matches a 429.
+var (
+	ErrAuth        = errors.New("access refused")
+	ErrRateLimited = errors.New("rate limit reached")
+)
+
+// StatusError is a response other than 200 OK. errors.Is matches ErrAuth and ErrRateLimited by its code.
+type StatusError struct {
+	Host string
+	Code int
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("fetch %s: status %d", e.Host, e.Code) }
+
+func (e *StatusError) Is(target error) bool {
+	switch target {
+	case ErrAuth:
+		return e.Code == http.StatusUnauthorized || e.Code == http.StatusPaymentRequired || e.Code == http.StatusForbidden
+	case ErrRateLimited:
+		return e.Code == http.StatusTooManyRequests
+	}
+	return false
+}
 
 // Detect tells how to read a careers URL: the tracking system and the board name in it, or Page.
 func Detect(raw string) (kind, board string) {
@@ -182,7 +210,7 @@ func (r *Reader) get(ctx context.Context, raw string) ([]byte, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-		return nil, fmt.Errorf("fetch %s: status %d", hostOf(raw), resp.StatusCode)
+		return nil, &StatusError{Host: hostOf(raw), Code: resp.StatusCode}
 	}
 	limit := r.MaxBytes
 	if limit <= 0 {

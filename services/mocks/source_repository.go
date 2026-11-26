@@ -21,7 +21,9 @@ type SourceRepository struct {
 
 	Saved    *db.Source
 	Finished []Finished
-	Runs     []db.Run
+	// Results are the whole Finish calls (cursor, pause, calls).
+	Results []db.RunResult
+	Runs    []db.Run
 }
 
 // Finished is one Finish call.
@@ -60,10 +62,11 @@ func (m *SourceRepository) Claim(ctx context.Context, id string) (bool, error) {
 	return m.ClaimFn(ctx, id)
 }
 
-func (m *SourceRepository) Finish(_ context.Context, id, state string, found, inserted int, lastError string) error {
+func (m *SourceRepository) Finish(_ context.Context, id string, res db.RunResult) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.Finished = append(m.Finished, Finished{ID: id, State: state, Found: found, Inserted: inserted, Error: lastError})
+	m.Finished = append(m.Finished, Finished{ID: id, State: res.State, Found: res.Found, Inserted: res.Inserted, Error: res.Error})
+	m.Results = append(m.Results, res)
 	return nil
 }
 
