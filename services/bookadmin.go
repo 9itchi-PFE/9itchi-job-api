@@ -68,11 +68,13 @@ type bookAdminService struct {
 	now         func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
+	// pdfs keeps the PDFs read lately, for viewers that ask for one byte range after another.
+	pdfs *pdfCache
 }
 
 func NewBookAdminService(books repositories.BookRepository, jobs repositories.JobRepository, extractor BookExtractor, frontendURL string) BookAdminService {
 	return &bookAdminService{books: books, jobs: jobs, ai: extractor, frontendURL: strings.TrimRight(frontendURL, "/"), now: time.Now,
-		background: func(fn func(ctx context.Context)) { go fn(context.Background()) }}
+		background: func(fn func(ctx context.Context)) { go fn(context.Background()) }, pdfs: newPDFCache(time.Now)}
 }
 
 func (s *bookAdminService) today() time.Time { return s.now().UTC().Truncate(24 * time.Hour) }
@@ -532,6 +534,9 @@ func (s *bookAdminService) Delete(ctx context.Context, id string) *models.ApiErr
 		return badRequest("invalid book id")
 	}
 	err := s.books.Delete(ctx, strings.ToLower(id))
+	if err == nil && s.pdfs != nil {
+		s.pdfs.drop(strings.ToLower(id))
+	}
 	switch {
 	case errors.Is(err, repositories.ErrNotFound):
 		return notFound("book")
@@ -557,12 +562,20 @@ func (s *bookAdminService) File(ctx context.Context, id string, forStudent bool)
 			return nil, internalError("get book", err)
 		}
 	}
+	if s.pdfs != nil {
+		if f := s.pdfs.get(id); f != nil {
+			return f, nil
+		}
+	}
 	f, err := s.books.GetFile(ctx, id)
 	if errors.Is(err, repositories.ErrNotFound) || (err == nil && f == nil) {
 		return nil, notFound("pdf")
 	}
 	if err != nil {
 		return nil, internalError("get book file", err)
+	}
+	if s.pdfs != nil {
+		s.pdfs.put(id, f)
 	}
 	return f, nil
 }

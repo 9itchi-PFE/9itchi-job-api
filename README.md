@@ -14,6 +14,8 @@ Port `8084`, health `/health`.
 | POST | `/preferences/preview` | user | PreviewPreferences |
 | GET | `/jobs/recommended` | user | RecommendedJobs: the first 10 offers of « Pour toi », closing soonest first |
 | GET | `/public/jobs/:id` | none | PublicJob: a published offer for a shared link (no saved state, no recruiter address; `closed` once past its closing day; cached 5 min) |
+| GET | `/public/logos` | none | ListLogos: every company that has a logo (`company`, `key`, `version`; cached 5 min) |
+| GET | `/public/logos/:key` | none | GetLogo: a company's logo, PNG (cached 30 days: the URL carries `?v=<version>`) |
 | GET | `/jobs/counts` | user | JobCounts |
 | GET | `/jobs/:id` | user | GetJob |
 | GET | `/jobs/:id/similar` | user | SimilarJobs |
@@ -48,6 +50,8 @@ Port `8084`, health `/health`.
 | POST | `/admin/books/:id/retry` | admin | RetryBook (202; 409 unless the reading failed or is stuck) |
 | POST | `/admin/books/:id/publish` | admin | PublishBook |
 | GET | `/admin/books/:id/pdf` | admin | BookPDF (any book) |
+| PUT | `/admin/logos` | admin | UploadLogo: multipart `company` + `file` (PNG, JPEG or WebP, 2 MB max) |
+| DELETE | `/admin/logos?company=` | admin | DeleteLogo |
 
 ### GET /jobs
 
@@ -160,7 +164,11 @@ An admin drops the PDF of a book; ai-api proposes its topics; an admin checks th
 
 `POST /admin/books/:id/retry` reads the stored PDF again after a failure, or when a reading has been going on for more than 25 minutes (the instance that read it died). `DELETE /admin/books/:id` removes a book that was never published, with its PDF and its topics.
 
-Students: `GET /books` and `GET /books/:id` only know published books, and an offer whose book is not published is shown without it. `GET /books/:id` says `has_pdf` when 9itchi keeps the PDF, served by `GET /books/:id/pdf` (`application/pdf`, shown inline, `nosniff`).
+Students: `GET /books` and `GET /books/:id` only know published books, and an offer whose book is not published is shown without it. `GET /books/:id` says `has_pdf` when 9itchi keeps the PDF, served by `GET /books/:id/pdf` (`application/pdf`, shown inline, `nosniff`). It answers byte ranges (`Range`, 206) and carries an `ETag`, so a viewer reads only the pages it shows; the service keeps the PDFs read lately in memory (120 MB, 15 min unread) so that those ranges do not each read the whole file from PostgreSQL.
+
+## Company logos
+
+One logo per company, whatever its offers come from (a PFE book, a collected site, an offer typed by the team). A company is matched by its name trimmed, in lower case, with single spaces (`Safran`, `SAFRAN ` share one logo). The team uploads a PNG, JPEG or WebP (an SVG is refused: it can carry a script); it is stored reduced to 256 px on its longest side, transparency kept, as a PNG (`company_logos`, migration 0010). Lists never read the images: the client reads `GET /public/logos` once and shows `GET /public/logos/<key>?v=<version>` on the offers of those companies, their initials otherwise.
 
 ## Collection and review (sprint 3)
 

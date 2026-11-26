@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"9itchi-job-api/models"
@@ -154,6 +155,76 @@ func SaveJob(svc services.JobService) gin.HandlerFunc {
 func UnsaveJob(svc services.JobService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if apiErr := svc.Unsave(c.Request.Context(), c.GetString("user_id"), c.Param("id")); apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.Status(http.StatusNoContent)
+	}
+}
+
+// logoMultipartOverhead is room for the multipart headers around the logo.
+const logoMultipartOverhead = 64 << 10
+
+// ListLogos: GET /public/logos (anyone) every company that has a logo, with the version to put in its URL.
+func ListLogos(svc services.LogoService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		res, apiErr := svc.List(c.Request.Context())
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.Header("Cache-Control", "public, max-age=300")
+		c.JSON(http.StatusOK, res)
+	}
+}
+
+// GetLogo: GET /public/logos/:key (anyone) a company's logo, PNG. The URL carries ?v=<version>, so it is cached long.
+func GetLogo(svc services.LogoService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		data, apiErr := svc.Get(c.Request.Context(), c.Param("key"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.Header("Cache-Control", "public, max-age=2592000, immutable")
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Data(http.StatusOK, "image/png", data)
+	}
+}
+
+// UploadLogo: PUT /admin/logos (admin) multipart fields "company" and "file" (PNG, JPEG or WebP, 2 MB max).
+func UploadLogo(svc services.LogoService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, services.MaxLogoBytes+logoMultipartOverhead)
+		header, err := c.FormFile("file")
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				models.FormatError(c, &models.ApiError{Code: http.StatusRequestEntityTooLarge, Error: errors.New("logo too large (max 2 MB)")})
+				return
+			}
+			models.FormatError(c, &models.ApiError{Code: http.StatusBadRequest, Error: errors.New("multipart field 'file' is required")})
+			return
+		}
+		f, err := header.Open()
+		if err != nil {
+			models.FormatError(c, &models.ApiError{Code: http.StatusBadRequest, Error: errors.New("could not read file")})
+			return
+		}
+		defer f.Close()
+		res, apiErr := svc.Upload(c.Request.Context(), c.GetString("user_id"), c.PostForm("company"), f)
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, res)
+	}
+}
+
+// DeleteLogo: DELETE /admin/logos?company= (admin) removes a company's logo; its offers show its initials again.
+func DeleteLogo(svc services.LogoService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if apiErr := svc.Delete(c.Request.Context(), c.Query("company")); apiErr != nil {
 			models.FormatError(c, apiErr)
 			return
 		}
