@@ -68,7 +68,7 @@ func TestALogoIsStoredSmallKeepingItsShapeAndSharedByTheSpellingsOfACompany(t *t
 	require.Nil(t, apiErr)
 	assert.Equal(t, "Safran Tunisie", item.Company)
 	assert.Equal(t, "safran tunisie", item.Key)
-	assert.Equal(t, int64(1_800_000_000), item.Version)
+	assert.Equal(t, int64(1_800_000_000_000_000), item.Version)
 
 	data, apiErr := svc.Get(ctx, "SAFRAN TUNISIE")
 	require.Nil(t, apiErr)
@@ -94,6 +94,14 @@ func TestASmallLogoIsNotEnlarged(t *testing.T) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(small))
 	require.NoError(t, err)
 	assert.Equal(t, [2]int{64, 32}, [2]int{cfg.Width, cfg.Height})
+}
+
+func TestALogoWithTooManyPixelsIsRefused(t *testing.T) {
+	_, apiErr := reducedLogo(pngOf(t, 2100, 2100))
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.Code)
+	_, apiErr = reducedLogo(pngOf(t, 2000, 2000))
+	assert.Nil(t, apiErr)
 }
 
 func TestLogoRefusals(t *testing.T) {

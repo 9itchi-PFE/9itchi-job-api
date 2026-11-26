@@ -24,8 +24,8 @@ const (
 	MaxLogoBytes = 2 << 20
 	// logoSide is the longest side of a stored logo, in pixels.
 	logoSide = 256
-	// maxLogoPixels refuses images too large to decode safely (about 25 megapixels).
-	maxLogoPixels = 25_000_000
+	// maxLogoPixels refuses images too large to decode safely (about 4 megapixels: a logo ends at 256 px, and a decoded image takes 4 bytes a pixel).
+	maxLogoPixels = 4_000_000
 )
 
 // LogoService keeps one logo per company, shown on every offer of that company.
@@ -60,7 +60,7 @@ func (s *logoService) List(ctx context.Context) (*api.LogoListResponse, *models.
 	}
 	out := &api.LogoListResponse{Items: make([]api.LogoItem, 0, len(logos))}
 	for _, l := range logos {
-		out.Items = append(out.Items, api.LogoItem{Company: l.Company, Key: l.CompanyKey, Version: l.UpdatedAt.Unix(), UpdatedAt: l.UpdatedAt})
+		out.Items = append(out.Items, api.LogoItem{Company: l.Company, Key: l.CompanyKey, Version: l.UpdatedAt.UnixMicro(), UpdatedAt: l.UpdatedAt})
 	}
 	return out, nil
 }
@@ -103,7 +103,7 @@ func (s *logoService) Upload(ctx context.Context, adminID, company string, r io.
 	if err != nil {
 		return nil, internalError("logo save", err)
 	}
-	return &api.LogoItem{Company: l.Company, Key: l.CompanyKey, Version: l.UpdatedAt.Unix(), UpdatedAt: l.UpdatedAt}, nil
+	return &api.LogoItem{Company: l.Company, Key: l.CompanyKey, Version: l.UpdatedAt.UnixMicro(), UpdatedAt: l.UpdatedAt}, nil
 }
 
 func (s *logoService) Delete(ctx context.Context, company string) *models.ApiError {

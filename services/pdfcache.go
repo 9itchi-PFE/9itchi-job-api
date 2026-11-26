@@ -10,7 +10,7 @@ import (
 const (
 	// pdfCacheBytes is how much PDF the service keeps in memory (the books opened lately).
 	pdfCacheBytes = 120 << 20
-	// pdfCacheTTL is how long a PDF stays there unread.
+	// pdfCacheTTL is how long a PDF may be served from there without being read again; one that is never read stays\n\t// until the cache needs the room.
 	pdfCacheTTL = 15 * time.Minute
 )
 
