@@ -154,8 +154,8 @@ func TestKeyedBoardsRefusedKey(t *testing.T) {
 	r := NewReader("test")
 	r.AdzunaBase, r.JSearchBase, r.TheirStackBase, r.CareerjetBase = srv.URL, srv.URL, srv.URL, srv.URL
 	cfg := BoardConfig{Key: "secret-key", ID: "app-1", Queries: []string{"stage"}, Countries: []string{"fr"}}
-	for kind, build := range Boards {
-		b := build(cfg, r)
+	for _, kind := range []string{Adzuna, JSearch, TheirStack, Careerjet} {
+		b := Boards[kind](cfg, r)
 		require.NotNil(t, b, kind)
 		_, err := b.Fetch(context.Background(), 0)
 		assert.True(t, errors.Is(err, ErrAuth), kind)
