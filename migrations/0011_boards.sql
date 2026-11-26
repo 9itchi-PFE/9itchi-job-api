@@ -23,7 +23,7 @@ INSERT INTO job_sources (company, careers_url, kind, places, every_hours, enable
   ('Tanitjobs', 'https://www.tanitjobs.com', 'tanitjobs', '{}', 12, false, 'Site d’offres tunisien (lecture des pages).'),
   ('Keejob', 'https://www.keejob.com', 'keejob', '{}', 12, false, 'Site d’offres tunisien (lecture des pages).'),
   ('Remote OK', 'https://remoteok.com', 'remoteok', '{tunisia,tunisie,tunis,remote,worldwide,anywhere}', 24, true, 'API publique, offres à distance.'),
-  ('Remotive', 'https://remotive.com', 'remotive', '{tunisia,tunisie,tunis,remote,worldwide,anywhere}', 24, true, 'API publique, offres à distance.'),
+  ('Remotive', 'https://remotive.com', 'remotive', '{tunisia,tunisie,tunis,remote,worldwide,anywhere}', 24, false, 'API publique, offres à distance. Désactivé : CGU interdisent l''affichage derrière une inscription, à vérifier.'),
   ('Himalayas', 'https://himalayas.app', 'himalayas', '{tunisia,tunisie,tunis,remote,worldwide,anywhere}', 24, true, 'API publique, offres à distance.'),
   ('Jobicy', 'https://jobicy.com', 'jobicy', '{tunisia,tunisie,tunis,remote,worldwide,anywhere}', 24, true, 'API publique, offres à distance.'),
   ('Arbeitnow', 'https://www.arbeitnow.com', 'arbeitnow', '{tunisia,tunisie,tunis,remote,worldwide,anywhere}', 24, true, 'API publique (Europe).'),

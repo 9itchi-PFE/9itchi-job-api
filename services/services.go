@@ -48,7 +48,7 @@ func boardConfigs(c utils.AppConfig) map[string]feeds.BoardConfig {
 	set(feeds.Adzuna, c.AdzunaAppKey, c.AdzunaAppID, nil)
 	set(feeds.JSearch, c.JSearchAPIKey, "", nil)
 	set(feeds.TheirStack, c.TheirStackAPIKey, "", c.TheirStackCountries)
-	set(feeds.Careerjet, "", c.CareerjetAffID, nil)
+	set(feeds.Careerjet, "", c.CareerjetAPIKey, nil)
 	return out
 }
 

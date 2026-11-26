@@ -31,7 +31,7 @@ type AppConfig struct {
 	AdzunaAppID, AdzunaAppKey string
 	JSearchAPIKey             string
 	TheirStackAPIKey          string
-	CareerjetAffID            string
+	CareerjetAPIKey           string
 	BoardQueries              []string
 	BoardCountries            []string
 	TheirStackCountries       []string
@@ -58,7 +58,7 @@ func LoadConfig() AppConfig {
 		AdzunaAppKey:           getStringWithDefault("ADZUNA_APP_KEY", ""),
 		JSearchAPIKey:          getStringWithDefault("JSEARCH_API_KEY", ""),
 		TheirStackAPIKey:       getStringWithDefault("THEIRSTACK_API_KEY", ""),
-		CareerjetAffID:         getStringWithDefault("CAREERJET_AFFID", ""),
+		CareerjetAPIKey:        getStringWithDefault("CAREERJET_API_KEY", ""),
 		BoardQueries:           getListWithDefault("BOARD_QUERIES", "stage,internship,PFE,stagiaire"),
 		BoardCountries:         getListWithDefault("BOARD_COUNTRIES", "tn,fr"),
 		TheirStackCountries:    getListWithDefault("THEIRSTACK_COUNTRIES", ""),

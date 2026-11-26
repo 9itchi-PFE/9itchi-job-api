@@ -21,7 +21,7 @@ PFE offer board: collects careers pages, admin review queue, PFE books (PDF to A
 - Tables: `jobs` (`origin` feed|site|link|book|board), `job_preferences`, `saved_jobs`, `job_sources` (seeded 8 Tunisian companies `0006`, 13 boards `0011`; board columns `cursor`, `blocked_until`, `fail_count`, `monthly_cap`, `calls_month`, `calls_used`), `collect_runs`, `pfe_books`, `pfe_book_files` (bytea PDF, max 20 MiB), `company_logos`. Latest migration `0011_boards.sql`.
 - Peers: `pkg/ai` (`/ai/jobs/extract`, `/ai/books/extract`). Called by schedule-api (run-due, expired, alerts), email-api (`/internal/jobs/:id`, `/internal/offers/read`).
 - Publishes `job.closing_soon`, `jobs.matched`, `preferences.first_saved`. Consumes nothing.
-- Env: `RABBITMQ_URL`, `AI_API_URL`, `ACCOUNT_API_URL`, `COLLECTOR_USER_AGENT`, `FRONTEND_URL`. Boards (optional): `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `JSEARCH_API_KEY`, `THEIRSTACK_API_KEY`, `CAREERJET_AFFID`, `BOARD_QUERIES` (default `stage,internship,PFE,stagiaire`), `BOARD_COUNTRIES` (default `tn,fr`), `THEIRSTACK_COUNTRIES`.
+- Env: `RABBITMQ_URL`, `AI_API_URL`, `ACCOUNT_API_URL`, `COLLECTOR_USER_AGENT`, `FRONTEND_URL`. Boards (optional): `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `JSEARCH_API_KEY`, `THEIRSTACK_API_KEY`, `CAREERJET_API_KEY` (Careerjet v4 API key), `BOARD_QUERIES` (default `stage,internship,PFE,stagiaire`), `BOARD_COUNTRIES` (default `tn,fr`), `THEIRSTACK_COUNTRIES`.
 
 ## Domain rules
 - Nothing reaches students until `review_status` = published (jobs, books, topics); unpublished = 404 everywhere.
