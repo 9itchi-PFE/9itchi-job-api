@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Board kinds: job boards and aggregators, read by query (« stage », « PFE »...) rather than by company.
@@ -52,7 +53,34 @@ type BoardConfig struct {
 
 // Boards builds a board by kind. A keyed board returns nil (an untyped nil Board) when its key is empty: it is disabled.
 // A new board is one file and one entry here.
-var Boards = map[string]func(BoardConfig, *Reader) Board{}
+var Boards = map[string]func(BoardConfig, *Reader) Board{
+	Adzuna:     newAdzuna,
+	JSearch:    newJSearch,
+	TheirStack: newTheirStack,
+	Careerjet:  newCareerjet,
+}
+
+// rotation picks the query and country at cursor in queries x countries (both non-empty), and the cursor after it
+// (back to 0 after the last pair): one pair per run.
+func rotation(queries, countries []string, cursor int) (query, country string, next int) {
+	n := len(queries) * len(countries)
+	i := cursor % n
+	if i < 0 {
+		i = 0
+	}
+	return queries[i/len(countries)], countries[i%len(countries)], (i + 1) % n
+}
+
+// supported keeps the countries (lower-cased) a board searches, in order.
+func supported(countries []string, ok func(string) bool) []string {
+	out := []string{}
+	for _, c := range countries {
+		if c = strings.ToLower(strings.TrimSpace(c)); ok(c) && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
 
 // BoardSet holds the boards that can run (built from Boards, without the disabled ones).
 type BoardSet struct {
