@@ -70,7 +70,7 @@ func TestSearchCompanies(t *testing.T) {
 	desc := strings.Repeat("é", 2500)
 	f := &fakeCompanyFinder{rows: []*db.CompanyOffers{
 		{Company: " Vermeg ", CompanyKey: "vermeg", Description: "Développeur Python, données. " + desc, Location: "Tunis, Tunisie",
-			Titles: []string{"Stage PFE Data", "stage pfe data", "PFE Python", "A", "B", "C", "D"},
+			Titles:      []string{"Stage PFE Data", "stage pfe data", "PFE Python", "A", "B", "C", "D"},
 			ApplyEmails: []string{"rh@vermeg.com"}, URLs: []string{"https://www.linkedin.com/jobs/1"}},
 		{Company: "Acme", CompanyKey: "acme", Description: "Python", Location: "Remote",
 			Titles: []string{"Dev"}, ApplyEmails: []string{"acme.hr@gmail.com"}, URLs: []string{"https://jobs.lever.co/acme/1"}},
