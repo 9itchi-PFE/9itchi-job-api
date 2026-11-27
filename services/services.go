@@ -12,17 +12,18 @@ import (
 // Services holds service implementations and the peer clients they call.
 type Services struct {
 	// Erase removes what this service keeps about a deleted account.
-	Erase       EraseService
-	Job         JobService
-	Preferences PreferencesService
-	Book        BookService
-	Collect     CollectService
-	Review      ReviewService
-	BookAdmin   BookAdminService
-	Alert       AlertService
-	Logo        LogoService
-	OfferRead   OfferReadService
-	Clients     *Clients
+	Erase         EraseService
+	Job           JobService
+	Preferences   PreferencesService
+	Book          BookService
+	Collect       CollectService
+	Review        ReviewService
+	BookAdmin     BookAdminService
+	Alert         AlertService
+	Logo          LogoService
+	OfferRead     OfferReadService
+	CompanySearch CompanySearchService
+	Clients       *Clients
 }
 
 // Clients holds one HTTP client per peer service (singletons, 50s timeout).
@@ -58,16 +59,17 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	// One publisher for the whole service.
 	events := core.NewPublisher(config.RabbitMQURL)
 	return &Services{
-		Erase:       NewEraseService(repos.Erase),
-		Collect:     NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), aiClient),
-		Review:      NewReviewService(repos.Job, aiClient),
-		BookAdmin:   NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL),
-		Job:         NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source),
-		Book:        NewBookService(repos.Book, repos.Job, repos.Prefs),
-		Preferences: NewPreferencesService(repos.Prefs, repos.Job, events),
-		Alert:       NewAlertService(repos.Alert, repos.Job, events),
-		Logo:        NewLogoService(repos.Logo),
-		OfferRead:   NewOfferReadService(feeds.NewPublicReader(config.CollectorUserAgent), aiClient),
+		Erase:         NewEraseService(repos.Erase),
+		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), aiClient),
+		Review:        NewReviewService(repos.Job, aiClient),
+		BookAdmin:     NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL),
+		Job:           NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source),
+		Book:          NewBookService(repos.Book, repos.Job, repos.Prefs),
+		Preferences:   NewPreferencesService(repos.Prefs, repos.Job, events),
+		Alert:         NewAlertService(repos.Alert, repos.Job, events),
+		Logo:          NewLogoService(repos.Logo),
+		OfferRead:     NewOfferReadService(feeds.NewPublicReader(config.CollectorUserAgent), aiClient),
+		CompanySearch: NewCompanySearchService(repos.Job),
 		Clients: &Clients{
 			Ai:      aiClient,
 			Account: account.New(config.AccountAPIURL, config.InternalAPIKey),
