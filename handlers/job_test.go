@@ -49,6 +49,12 @@ func (m *mockJobService) RecommendedJobs(context.Context, string) (*api.JobListR
 func (m *mockJobService) PublicIndex(context.Context) (*api.PublicJobIndexResponse, *models.ApiError) {
 	return &api.PublicJobIndexResponse{Items: []api.PublicJobIndexItem{{ID: "j1"}}}, nil
 }
+func (m *mockJobService) PublicOffers(_ context.Context, q api.PublicOffersQuery) (*api.PublicOffersResponse, *models.ApiError) {
+	if q.City == "nowhere" {
+		return nil, &models.ApiError{Code: http.StatusNotFound, Error: errors.New("city not found")}
+	}
+	return &api.PublicOffersResponse{Items: []api.PublicOfferItem{{ID: "j1"}}, Total: 1, Page: q.Page, City: &api.PublicFacet{Slug: q.City}}, nil
+}
 func (m *mockJobService) PublicJob(_ context.Context, id string) (*api.PublicJobResponse, *models.ApiError) {
 	if id == "missing" {
 		return nil, &models.ApiError{Code: http.StatusNotFound, Error: errors.New("job not found")}
@@ -159,6 +165,18 @@ func TestPublicIndexHandler(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "public, max-age=3600", w.Header().Get("Cache-Control"))
 	assert.Contains(t, w.Body.String(), `"id":"j1"`)
+}
+
+func TestPublicOffersHandler(t *testing.T) {
+	w := do(PublicOffers(&mockJobService{}), http.MethodGet, "/public/offers?city=sfax&page=2", "/public/offers", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "public, max-age=600", w.Header().Get("Cache-Control"))
+	assert.Contains(t, w.Body.String(), `"page":2`)
+	assert.Contains(t, w.Body.String(), `"slug":"sfax"`)
+	w = do(PublicOffers(&mockJobService{}), http.MethodGet, "/public/offers?page=x", "/public/offers", "")
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	w = do(PublicOffers(&mockJobService{}), http.MethodGet, "/public/offers?city=nowhere", "/public/offers", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
 func TestIngestJobsHandler(t *testing.T) {

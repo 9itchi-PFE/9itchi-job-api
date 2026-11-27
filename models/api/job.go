@@ -220,3 +220,46 @@ type ApplyInfoResponse struct {
 	// Open is false once the deadline has passed.
 	Open bool `json:"open"`
 }
+
+// PublicOffersQuery is GET /public/offers: an optional city or company (slug or name) and the page (from 1).
+type PublicOffersQuery struct {
+	City    string `form:"city"`
+	Company string `form:"company"`
+	Page    int    `form:"page"`
+}
+
+// PublicOffersResponse is a public list page: published offers still open, newest first, with every city and
+// company that has some (for the links between pages) and, when filtered, the city or company asked for.
+type PublicOffersResponse struct {
+	Items     []PublicOfferItem `json:"items"`
+	Total     int               `json:"total"`
+	Page      int               `json:"page"`
+	PageSize  int               `json:"page_size"`
+	City      *PublicFacet      `json:"city,omitempty"`
+	Company   *PublicFacet      `json:"company,omitempty"`
+	Cities    []PublicFacet     `json:"cities"`
+	Companies []PublicFacet     `json:"companies"`
+}
+
+// PublicOfferItem is an offer in a public list: what anyone may read, never the recruiter's address or the source link.
+type PublicOfferItem struct {
+	ID             string    `json:"id"`
+	Title          string    `json:"title"`
+	Company        string    `json:"company"`
+	Location       string    `json:"location"`
+	Snippet        string    `json:"snippet"`
+	PostedAt       time.Time `json:"posted_at"`
+	StipendTND     *int      `json:"stipend_tnd"`
+	DurationMonths *int      `json:"duration_months"`
+	WorkMode       *string   `json:"work_mode"`
+	ClosesOn       *string   `json:"closes_on"`
+	Skills         []string  `json:"skills"`
+	EasyApply      bool      `json:"easy_apply"`
+}
+
+// PublicFacet is a city or a company with how many open offers it has.
+type PublicFacet struct {
+	Slug  string `json:"slug"`
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}

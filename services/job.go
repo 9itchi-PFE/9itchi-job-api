@@ -103,6 +103,8 @@ type JobService interface {
 	PublicJob(ctx context.Context, id string) (*api.PublicJobResponse, *models.ApiError)
 	// GET /public/jobs: the published offers still open (id and last change), for the sitemap
 	PublicIndex(ctx context.Context) (*api.PublicJobIndexResponse, *models.ApiError)
+	// GET /public/offers: published open offers by page, optionally of one city or company, with the facets
+	PublicOffers(ctx context.Context, q api.PublicOffersQuery) (*api.PublicOffersResponse, *models.ApiError)
 	// GET /jobs/:id: job detail, with whether the user saved it and its PFE book
 	GetJob(ctx context.Context, userID string, id string) (*api.JobResponse, *models.ApiError)
 	// GET /jobs/counts: open offers, offers for the user, saved offers, offers posted today

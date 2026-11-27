@@ -44,6 +44,9 @@ type JobRepository interface {
 	// PublicIndex lists the published offers still open on day openOn (id and last change), newest change first, for
 	// the sitemap of the site.
 	PublicIndex(ctx context.Context, openOn time.Time, limit int) ([]db.JobIndexEntry, error)
+	// PublicOffers lists the published offers still open on day openOn as list rows (no description, no recruiter
+	// address used), newest first.
+	PublicOffers(ctx context.Context, openOn time.Time, limit int) ([]*db.JobSummary, error)
 }
 
 type jobRepository struct {
@@ -499,4 +502,20 @@ ORDER BY updated_at DESC, id LIMIT $2`, openOn, limit)
 		out = append(out, e)
 	}
 	return out, MapError(rows.Err())
+}
+
+func (r *jobRepository) PublicOffers(ctx context.Context, openOn time.Time, limit int) ([]*db.JobSummary, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	rows, err := r.store.Conn(ctx).Query(ctx, "SELECT "+summaryColumns+", false AS saved, NULL::int AS match_score FROM jobs "+
+		"WHERE review_status = 'published' AND (closes_on IS NULL OR closes_on >= $1::date) "+
+		"ORDER BY posted_at DESC, id LIMIT $2", openOn, limit)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToAddrOfStructByName[db.JobSummary])
+	if err != nil {
+		return nil, MapError(err)
+	}
+	return items, nil
 }

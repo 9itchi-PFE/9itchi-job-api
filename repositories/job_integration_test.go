@@ -270,6 +270,41 @@ func TestPublicIndex(t *testing.T) {
 	assert.Len(t, got, 1)
 }
 
+func TestPublicOffers(t *testing.T) {
+	store := newTestStore(t)
+	repo := NewJobRepository(store)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	past := today.AddDate(0, 0, -1)
+
+	older := job("Ancien", "Acme", "Sfax", "internship", "d", now.Add(-48*time.Hour))
+	newer := job("Récent", "Acme", "Tunis", "internship", "une longue description", now)
+	email := "rh@acme.example"
+	newer.ApplyEmail = &email
+	closed := job("Fermé", "Acme", "Sfax", "internship", "d", now)
+	closed.ClosesOn = &past
+	pending := job("En attente", "Acme", "Sfax", "internship", "d", now)
+	pending.ReviewStatus = db.ReviewPending
+	for _, j := range []*db.Job{older, newer, closed, pending} {
+		_, _, err := repo.Upsert(ctx, j)
+		require.NoError(t, err)
+	}
+
+	got, err := repo.PublicOffers(ctx, today, 10)
+	require.NoError(t, err)
+	require.Len(t, got, 2, "published and still open only")
+	assert.Equal(t, "Récent", got[0].Title, "newest first")
+	assert.Equal(t, "Ancien", got[1].Title)
+	assert.True(t, got[0].EasyApply)
+	assert.Equal(t, "une longue description", got[0].Snippet)
+	assert.False(t, got[0].Saved)
+
+	got, err = repo.PublicOffers(ctx, today, 1)
+	require.NoError(t, err)
+	assert.Len(t, got, 1)
+}
+
 func TestMatchScore(t *testing.T) {
 	store := newTestStore(t)
 	jobs, prefs := NewJobRepository(store), NewPreferencesRepository(store)
