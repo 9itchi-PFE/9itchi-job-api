@@ -34,6 +34,9 @@ PFE offer board: collects careers pages, admin review queue, PFE books (PDF to A
 - Alerts: closing reminder 3 days before `closes_on`, once per saved job; match digest max 1/day/student. Claim released if publish fails. "Today" = Tunis time. job-api only emits events; notification-api picks channels.
 - Book import runs in background (`importing` -> `draft` | `failed` -> `published`); retry takes over a stuck read. Expired cleanup default 60 days, min 7.
 
+## Tools
+- `cmd/importbooks` (admin CLI, talks to the site like the admin UI): `plan -dir <folder>` reads every PDF (not subfolders), company from the file name, website from the PDF text (also letter-spaced text), logo from the site (apple-touch-icon, largest PNG icon, ICO with PNG, Google favicon; >= 64 px; `logos/<pdf name>.png` overrides), writes `import-plan.csv` (`;`, UTF-8 BOM) + `logos-detectes/`; PDFs without text are planned `non` (OCR first). `run` logs in (`ITCHI_ADMIN_EMAIL`/`ITCHI_ADMIN_PASSWORD` or prompt; refreshes once on 401), skips files already imported (same file name), imports one at a time and waits for the reading, then `PUT /admin/logos` under the book's final company (empty `entreprise` = AI names it), writes `import-results.csv`. `-site` (default prod), `-job-url`/`-account-url` for local.
+
 ## Gotchas
 - `pkg/account` client is an unused leftover; collectors live in `core/feeds`.
 - `internal/testpdf` builds tiny PDFs for tests. Broker integration test needs `RABBITMQ_TEST_URL`.
