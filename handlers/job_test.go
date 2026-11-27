@@ -46,6 +46,9 @@ func (m *mockJobService) RecommendedJobs(context.Context, string) (*api.JobListR
 	return &api.JobListResponse{Items: []api.JobSummaryResponse{{ID: "j1"}}, Total: 1}, nil
 }
 
+func (m *mockJobService) PublicIndex(context.Context) (*api.PublicJobIndexResponse, *models.ApiError) {
+	return &api.PublicJobIndexResponse{Items: []api.PublicJobIndexItem{{ID: "j1"}}}, nil
+}
 func (m *mockJobService) PublicJob(_ context.Context, id string) (*api.PublicJobResponse, *models.ApiError) {
 	if id == "missing" {
 		return nil, &models.ApiError{Code: http.StatusNotFound, Error: errors.New("job not found")}
@@ -149,6 +152,13 @@ func TestPublicJobHandler(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"title":"Sujet"`)
 	w = do(PublicJob(&mockJobService{}), http.MethodGet, "/public/jobs/missing", "/public/jobs/:id", "")
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestPublicIndexHandler(t *testing.T) {
+	w := do(PublicIndex(&mockJobService{}), http.MethodGet, "/public/jobs", "/public/jobs", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "public, max-age=3600", w.Header().Get("Cache-Control"))
+	assert.Contains(t, w.Body.String(), `"id":"j1"`)
 }
 
 func TestIngestJobsHandler(t *testing.T) {

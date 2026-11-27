@@ -101,6 +101,8 @@ type JobService interface {
 	RecommendedJobs(ctx context.Context, userID string) (*api.JobListResponse, *models.ApiError)
 	// PublicJob is a published offer for anyone with its link (no account).
 	PublicJob(ctx context.Context, id string) (*api.PublicJobResponse, *models.ApiError)
+	// GET /public/jobs: the published offers still open (id and last change), for the sitemap
+	PublicIndex(ctx context.Context) (*api.PublicJobIndexResponse, *models.ApiError)
 	// GET /jobs/:id: job detail, with whether the user saved it and its PFE book
 	GetJob(ctx context.Context, userID string, id string) (*api.JobResponse, *models.ApiError)
 	// GET /jobs/counts: open offers, offers for the user, saved offers, offers posted today
@@ -386,7 +388,7 @@ func (s *jobService) PublicJob(ctx context.Context, id string) (*api.PublicJobRe
 		ContractType: full.ContractType, Source: full.Source, Description: full.Description, StipendTND: full.StipendTND,
 		DurationMonths: full.DurationMonths, WorkMode: full.WorkMode, ClosesOn: full.ClosesOn, StartsOn: full.StartsOn,
 		Skills: full.Skills, PairOK: full.PairOK, EasyApply: full.EasyApply, Topic: full.Topic,
-		Closed: j.ClosesOn != nil && j.ClosesOn.Before(s.today())}
+		Closed: j.ClosesOn != nil && j.ClosesOn.Before(s.today()), PostedAt: j.PostedAt}
 	if j.BookID != nil {
 		b, err := s.books.GetByID(ctx, *j.BookID)
 		switch {
@@ -702,4 +704,19 @@ func (s *jobService) CleanupExpired(ctx context.Context, olderThanDays int) (*ap
 		}
 	}
 	return &api.CleanupExpiredResponse{Deleted: n}, nil
+}
+
+// publicIndexMax bounds GET /public/jobs (a sitemap file takes 50 000 URLs; far more than the board holds).
+const publicIndexMax = 5000
+
+func (s *jobService) PublicIndex(ctx context.Context) (*api.PublicJobIndexResponse, *models.ApiError) {
+	rows, err := s.repo.PublicIndex(ctx, s.today(), publicIndexMax)
+	if err != nil {
+		return nil, internalError("public job index", err)
+	}
+	out := &api.PublicJobIndexResponse{Items: make([]api.PublicJobIndexItem, 0, len(rows))}
+	for _, r := range rows {
+		out.Items = append(out.Items, api.PublicJobIndexItem{ID: r.ID, UpdatedAt: r.UpdatedAt})
+	}
+	return out, nil
 }

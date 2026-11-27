@@ -209,7 +209,7 @@ func TestPublicJob(t *testing.T) {
 	bookID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 	job := func(status string, closes *time.Time, book *string) *db.Job {
 		return &db.Job{ID: id, Title: "Synchronisation hors ligne", Company: "Novapay Systems", Location: "Sfax",
-			ReviewStatus: status, StipendTND: &stipend, ClosesOn: closes, BookID: book, Description: "Sujet"}
+			ReviewStatus: status, StipendTND: &stipend, ClosesOn: closes, BookID: book, Description: "Sujet", PostedAt: fixedNow}
 	}
 	svc := func(j *db.Job, err error) *jobService {
 		s := newSvc(&mocks.JobRepository{GetByIDFn: func(_ context.Context, got string) (*db.Job, error) {
@@ -228,6 +228,7 @@ func TestPublicJob(t *testing.T) {
 	assert.Equal(t, 800, *res.StipendTND)
 	assert.False(t, res.Closed)
 	assert.Equal(t, "PFE book 2027", res.BookTitle)
+	assert.Equal(t, fixedNow, res.PostedAt, "the date search engines show")
 
 	res, apiErr = svc(job("", &past, nil), nil).PublicJob(context.Background(), id)
 	require.Nil(t, apiErr)
@@ -448,4 +449,23 @@ func TestApplyInfo(t *testing.T) {
 		require.NotNil(t, apiErr, name)
 		assert.Equal(t, tc.code, apiErr.Code, name)
 	}
+}
+
+func TestPublicIndex(t *testing.T) {
+	at := fixedNow.Add(-time.Hour)
+	var day time.Time
+	s := newSvc(&mocks.JobRepository{PublicIndexFn: func(_ context.Context, openOn time.Time, limit int) ([]db.JobIndexEntry, error) {
+		day = openOn
+		assert.Equal(t, publicIndexMax, limit)
+		return []db.JobIndexEntry{{ID: "j1", UpdatedAt: at}}, nil
+	}})
+	res, apiErr := s.PublicIndex(context.Background())
+	require.Nil(t, apiErr)
+	assert.Equal(t, []api.PublicJobIndexItem{{ID: "j1", UpdatedAt: at}}, res.Items)
+	assert.Equal(t, s.today(), day, "still open today")
+
+	s = newSvc(&mocks.JobRepository{PublicIndexFn: func(context.Context, time.Time, int) ([]db.JobIndexEntry, error) { return nil, errors.New("down") }})
+	_, apiErr = s.PublicIndex(context.Background())
+	require.NotNil(t, apiErr)
+	assert.Equal(t, 500, apiErr.Code)
 }

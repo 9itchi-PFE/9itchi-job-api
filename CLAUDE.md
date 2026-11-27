@@ -12,7 +12,7 @@ PFE offer board: collects careers pages, admin review queue, PFE books (PDF to A
 - Check: `gofmt -l .; go build ./... && go vet ./... && go test ./...`; `go test -tags integration -count=1 ./repositories/...`; `golangci-lint run`.
 
 ## Routes
-- Public: `GET /public/jobs/:id` (published only, no recruiter email).
+- Public: `GET /public/jobs` (sitemap: id + updated_at of published offers still open, max 5000, cached 1 h), `GET /public/jobs/:id` (published only, no recruiter email, with `posted_at` for search engines).
 - User: `GET /jobs`, `/jobs/recommended`, `/jobs/counts`, `/jobs/:id`, `/jobs/:id/similar`; `PUT|DELETE /jobs/:id/save`; `GET|PUT /preferences`, `POST /preferences/preview`; `GET /books`, `/books/:id`, `/books/:id/pdf`.
 - Admin: `/admin/sources` GET|POST (+ `monthly_cap`; out: `blocked_until`, `fail_count`, `calls_used`), `/:id` PATCH|DELETE, `POST /:id/run` (409 if running); `/admin/jobs` GET (`tab`, `source_id`, `origin` filters), `POST /import` (LinkedIn post text -> AI extract), `/:id` GET|PATCH, `POST /:id/publish|hide`; `/admin/books` GET, `POST /import`, `/:id` GET|PATCH|DELETE, `POST /:id/retry|publish`, `GET /:id/pdf`.
 - Internal: `DELETE /internal/users/:id`, `GET /internal/jobs/:id` (only route with `apply_email`), `POST /internal/jobs/ingest`, `DELETE /internal/jobs/expired`, `POST /internal/books`, `POST /internal/sources/run-due`, `POST /internal/alerts/closing|matches`, `POST /internal/offers/read` (email-api: `{url, text?}` -> `{source, title, company, location, description, apply_email}`; 400 bad URL, 422 unreadable/no offer, 503 AI down).

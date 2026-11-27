@@ -144,3 +144,9 @@ const (
 	// OrderBook lists a book's topics as the PDF does.
 	OrderBook = "book"
 )
+
+// JobIndexEntry is one published offer as the sitemap lists it.
+type JobIndexEntry struct {
+	ID        string
+	UpdatedAt time.Time
+}
