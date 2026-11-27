@@ -128,3 +128,10 @@ type EditBookRequest struct {
 type PublishBookRequest struct {
 	JobIDs []string `json:"job_ids" binding:"required,min=1,max=100,dive,uuid"`
 }
+
+// BooksHealthResponse is GET /internal/health/books, read by the watch: the books whose reading failed in the last
+// 24 hours, and those still being read long after they should have ended.
+type BooksHealthResponse struct {
+	FailedLast24h int `json:"failed_last_24h"`
+	Stuck         int `json:"stuck"`
+}

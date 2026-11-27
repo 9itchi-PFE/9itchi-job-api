@@ -87,6 +87,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		internalGroup.POST("/internal/alerts/closing", handlers.SendClosingAlerts(services.Alert))
 		internalGroup.POST("/internal/alerts/matches", handlers.SendMatchAlerts(services.Alert))
 		internalGroup.POST("/internal/offers/read", handlers.ReadOffer(services.OfferRead))
+		internalGroup.GET("/internal/health/books", handlers.BooksHealth(services.BookAdmin))
 	}
 
 	// Fallback

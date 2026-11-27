@@ -157,3 +157,15 @@ func BookPDF(svc services.BookAdminService, forStudent bool) gin.HandlerFunc {
 		http.ServeContent(c.Writer, c.Request, "", time.Time{}, bytes.NewReader(f.Data))
 	}
 }
+
+// BooksHealth: GET /internal/health/books (internal) failed or stuck book readings, for the watch.
+func BooksHealth(svc services.BookAdminService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.Health(c.Request.Context())
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}

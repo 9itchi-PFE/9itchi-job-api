@@ -47,6 +47,8 @@ type BookExtractor interface {
 // BookAdminService is the admin's « PFE books »: a PDF is imported, ai-api proposes its topics, an admin checks
 // them and publishes. Nothing of a book reaches students before that.
 type BookAdminService interface {
+	// GET /internal/health/books: readings that failed in the last day, or seem stuck (the watch alerts on them)
+	Health(ctx context.Context) (*api.BooksHealthResponse, *models.ApiError)
 	// GET /admin/books: every book, newest first
 	List(ctx context.Context) (*api.AdminBookListResponse, *models.ApiError)
 	// GET /admin/books/:id: the book, its topics in every state and what they have in common
@@ -607,4 +609,15 @@ func (s *bookAdminService) File(ctx context.Context, id string, forStudent bool)
 		s.pdfs.put(id, f)
 	}
 	return f, nil
+}
+
+// Health counts, for the watch, the books whose reading failed in the last 24 hours and those still being read
+// after stuckAfter (the instance reading them died).
+func (s *bookAdminService) Health(ctx context.Context) (*api.BooksHealthResponse, *models.ApiError) {
+	now := s.now()
+	failed, stuck, err := s.books.ImportHealth(ctx, now.Add(-24*time.Hour), now.Add(-stuckAfter))
+	if err != nil {
+		return nil, internalError("book import health", err)
+	}
+	return &api.BooksHealthResponse{FailedLast24h: failed, Stuck: stuck}, nil
 }
