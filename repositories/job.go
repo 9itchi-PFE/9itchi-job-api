@@ -47,6 +47,9 @@ type JobRepository interface {
 	// PublicOffers lists the published offers still open on day openOn as list rows (no description, no recruiter
 	// address used), newest first.
 	PublicOffers(ctx context.Context, openOn time.Time, limit int) ([]*db.JobSummary, error)
+	// SearchCompanies groups by company the published offers still open whose title or description has one of the
+	// terms (email-api's Recruiter Radar), the companies matching the most terms first.
+	SearchCompanies(ctx context.Context, s db.CompanySearch) ([]*db.CompanyOffers, error)
 }
 
 type jobRepository struct {

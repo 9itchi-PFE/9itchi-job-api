@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 	dataDir, _ := os.MkdirTemp("", "itchi-pg-data-")
 	runDir, _ := os.MkdirTemp("", "itchi-pg-run-")
 	cfg := embeddedpostgres.DefaultConfig().
-		Version(embeddedpostgres.V16).Port(uint32(port)).DataPath(dataDir).RuntimePath(runDir)
+		Version(embeddedpostgres.V16).Port(uint32(port)).DataPath(dataDir).RuntimePath(runDir).Encoding("UTF8") // as in production
 	if bin := os.Getenv("PG_BINARIES"); bin != "" { // use local PostgreSQL 16 binaries instead of downloading them
 		cfg = cfg.BinariesPath(bin)
 	}

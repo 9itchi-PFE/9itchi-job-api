@@ -25,6 +25,7 @@ type JobRepository struct {
 	KnownURLsFn       func(ctx context.Context, urls []string) (map[string]bool, error)
 	KnownCompaniesFn  func(ctx context.Context, names []string) (map[string]bool, error)
 	StatsFn           func(ctx context.Context, since, today time.Time) (*db.CollectStats, error)
+	SearchCompaniesFn func(ctx context.Context, s db.CompanySearch) ([]*db.CompanyOffers, error)
 	Edited            *db.Job
 
 	Upserted []*db.Job
@@ -111,4 +112,8 @@ func (m *JobRepository) PublicIndex(ctx context.Context, openOn time.Time, limit
 
 func (m *JobRepository) PublicOffers(ctx context.Context, openOn time.Time, limit int) ([]*db.JobSummary, error) {
 	return m.PublicOffersFn(ctx, openOn, limit)
+}
+
+func (m *JobRepository) SearchCompanies(ctx context.Context, s db.CompanySearch) ([]*db.CompanyOffers, error) {
+	return m.SearchCompaniesFn(ctx, s)
 }
