@@ -2,13 +2,18 @@ package router
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"9itchi-job-api/core"
+	"9itchi-job-api/pkg/payments"
+	"9itchi-job-api/services"
+	"9itchi-job-api/utils"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -79,4 +84,37 @@ func TestRequireAccessCache(t *testing.T) {
 	now = now.Add(accessCacheTTL)
 	assert.Equal(t, http.StatusPaymentRequired, get(r).Code)
 	assert.Equal(t, 2, src.calls, "read again once expired")
+}
+
+// planRouter is the real route table with payments-api answering quotas for every student. Services are nil: a
+// route RequireAccess lets through fails in its handler (recovered, never 402), a closed one answers 402.
+func planRouter(t *testing.T, quotas map[string]int) *gin.Engine {
+	t.Setenv("ITCHI_SECRET_KEY", strings.Repeat("s", 32))
+	t.Setenv("ITCHI_ENCRYPTION_KEY", strings.Repeat("e", 32))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"quotas": quotas})
+	}))
+	t.Cleanup(srv.Close)
+	gin.SetMode(gin.TestMode)
+	return InitializeRouter(&services.Services{Clients: &services.Clients{Payments: payments.New(srv.URL, "k")}})
+}
+
+func routeCode(t *testing.T, r *gin.Engine, method, path string) int {
+	req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+tokenFor(t, "candidate", utils.TokenAccess))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w.Code
+}
+
+func TestClosedSectionsShowReadsOnly(t *testing.T) {
+	r := planRouter(t, map[string]int{"app_books": 0, "app_alerts": 0})
+	id := "00000000-0000-0000-0000-000000000001"
+	for _, path := range []string{"/books", "/books/" + id, "/preferences"} {
+		assert.NotEqual(t, http.StatusPaymentRequired, routeCode(t, r, http.MethodGet, path), "GET %s stays open", path)
+	}
+	for _, rt := range [][2]string{{http.MethodGet, "/books/" + id + "/pdf"}, {http.MethodPut, "/preferences"}, {http.MethodPost, "/preferences/preview"}} {
+		assert.Equal(t, http.StatusPaymentRequired, routeCode(t, r, rt[0], rt[1]), "%s %s is an action", rt[0], rt[1])
+	}
 }
