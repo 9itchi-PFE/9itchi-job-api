@@ -83,7 +83,9 @@ type collectService struct {
 	terms   TermSource
 	ai      OfferExtractor
 	logos   LogoQueue
-	now     func() time.Time
+	// usage reports the paid calls of a keyed board to the admin credit tracker (nil = off).
+	usage func(provider string, amount int64)
+	now   func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
 	// extractMu sends one source's offers to ai-api at a time, even when boards are read in parallel.
@@ -91,8 +93,9 @@ type collectService struct {
 }
 
 func NewCollectService(sources repositories.SourceRepository, jobs repositories.JobRepository, reader PostingReader, boards BoardReader, terms TermSource,
-	extractor OfferExtractor, logoQueue LogoQueue) CollectService {
-	return &collectService{sources: sources, jobs: jobs, reader: reader, boards: boards, terms: terms, ai: extractor, logos: logoQueue, now: time.Now,
+	extractor OfferExtractor, logoQueue LogoQueue, usage func(provider string, amount int64)) CollectService {
+	return &collectService{sources: sources, jobs: jobs, reader: reader, boards: boards, terms: terms, ai: extractor, logos: logoQueue,
+		usage: usage, now: time.Now,
 		background: func(fn func(ctx context.Context)) {
 			go fn(context.Background())
 		}}
@@ -288,6 +291,10 @@ type tally struct {
 func (s *collectService) run(ctx context.Context, src *db.Source) {
 	t, err := s.collect(ctx, src)
 	res := db.RunResult{State: db.SourceOK, Found: t.found, Inserted: t.inserted, Cursor: t.cursor, Calls: t.calls}
+	// Only keyed boards count calls (free boards report 0): the tracker lists them by kind.
+	if t.calls > 0 && s.usage != nil {
+		s.usage(src.Kind, int64(t.calls))
+	}
 	if err != nil {
 		res.State, res.Error = db.SourceError, runError(err)
 		res.FailCount, res.BlockedUntil = pause(err, src.FailCount, s.now().UTC())
