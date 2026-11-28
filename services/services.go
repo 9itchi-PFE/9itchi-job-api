@@ -6,6 +6,7 @@ import (
 	"9itchi-job-api/core/logos"
 	"9itchi-job-api/pkg/account"
 	"9itchi-job-api/pkg/ai"
+	"9itchi-job-api/pkg/payments"
 	"9itchi-job-api/pkg/statistics"
 	"9itchi-job-api/repositories"
 	"9itchi-job-api/utils"
@@ -34,6 +35,8 @@ type Services struct {
 type Clients struct {
 	Ai      *ai.Client
 	Account *account.Client
+	// Payments is nil when PAYMENTS_API_URL is empty (no app section closed).
+	Payments *payments.Client
 }
 
 // boardConfigs gives every board the queries and countries searched, and the keyed aggregators their key.
@@ -73,6 +76,10 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	bookAdmin := NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL, logoFinder, repos.Auto, aiClient)
 	// One publisher for the whole service.
 	events := core.NewPublisher(config.RabbitMQURL)
+	var paymentsClient *payments.Client
+	if config.PaymentsAPIURL != "" {
+		paymentsClient = payments.New(config.PaymentsAPIURL, config.InternalAPIKey)
+	}
 	return &Services{
 		Erase:         NewEraseService(repos.Erase),
 		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), repos.Prefs, aiClient, logoFinder, stats.Report),
@@ -88,8 +95,9 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 		OfferRead:     NewOfferReadService(publicReader, aiClient),
 		CompanySearch: NewCompanySearchService(repos.Job),
 		Clients: &Clients{
-			Ai:      aiClient,
-			Account: account.New(config.AccountAPIURL, config.InternalAPIKey),
+			Ai:       aiClient,
+			Account:  account.New(config.AccountAPIURL, config.InternalAPIKey),
+			Payments: paymentsClient,
 		},
 	}
 }
