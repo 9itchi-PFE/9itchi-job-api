@@ -12,6 +12,8 @@ import (
 type PreferencesRepository interface {
 	Get(ctx context.Context, userID string) (*db.Preferences, error)
 	Save(ctx context.Context, p *db.Preferences) (*db.Preferences, error)
+	// TopTerms: the topics and skills most students chose (lower-cased, most chosen first, then by name), at most limit.
+	TopTerms(ctx context.Context, limit int) ([]string, error)
 }
 
 type preferencesRepository struct {
@@ -49,5 +51,18 @@ RETURNING `+preferencesColumns,
 		return nil, MapError(err)
 	}
 	out, err := pgx.CollectOneRow(rows, pgx.RowToAddrOfStructByName[db.Preferences])
+	return out, MapError(err)
+}
+
+func (r *preferencesRepository) TopTerms(ctx context.Context, limit int) ([]string, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	rows, err := r.store.Conn(ctx).Query(ctx, `SELECT t FROM (
+  SELECT lower(trim(t)) AS t FROM job_preferences, unnest(topics || skills) AS t
+) x WHERE t <> '' GROUP BY t ORDER BY count(*) DESC, t LIMIT $1`, limit)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	return out, MapError(err)
 }

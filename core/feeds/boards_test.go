@@ -34,10 +34,10 @@ func TestBoardSet(t *testing.T) {
 	assert.False(t, set.Enabled(Adzuna), "a keyed board without its key is disabled")
 	assert.False(t, set.Enabled(Keejob), "not built")
 
-	res, err := set.Fetch(context.Background(), RemoteOK, 2)
+	res, err := set.Fetch(context.Background(), RemoteOK, 2, nil)
 	require.NoError(t, err)
 	assert.Equal(t, BoardResult{Postings: []Posting{{Title: "stage"}}, Next: 3, Calls: 1}, res)
-	_, err = set.Fetch(context.Background(), Adzuna, 0)
+	_, err = set.Fetch(context.Background(), Adzuna, 0, nil)
 	assert.Error(t, err)
 	assert.True(t, IsBoard(Careerjet))
 	assert.False(t, IsBoard(Lever))
@@ -60,4 +60,20 @@ func TestStatusError(t *testing.T) {
 		assert.Equal(t, want[0], errors.Is(err, ErrAuth), "code %d", code)
 		assert.Equal(t, want[1], errors.Is(err, ErrRateLimited), "code %d", code)
 	}
+}
+
+func TestBoardSetExtraQueries(t *testing.T) {
+	saved := Boards
+	t.Cleanup(func() { Boards = saved })
+	var got []string
+	Boards = map[string]func(BoardConfig, *Reader) Board{
+		Adzuna: func(c BoardConfig, _ *Reader) Board { got = c.Queries; return stubBoard{cfg: c} },
+	}
+	set := NewBoardSet(map[string]BoardConfig{Adzuna: {Key: "k", Queries: []string{"stage", "PFE"}}}, NewReader("test"))
+	_, err := set.Fetch(context.Background(), Adzuna, 0, []string{"react", "pfe", " ", "data"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"stage", "PFE", "react", "data"}, got, "configured first, then new students' terms")
+	_, err = set.Fetch(context.Background(), Adzuna, 0, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"stage", "PFE", "react", "data"}, got, "no extra: the board built at start is used")
 }

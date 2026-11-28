@@ -59,7 +59,7 @@ func LoadConfig() AppConfig {
 		JSearchAPIKey:          getStringWithDefault("JSEARCH_API_KEY", ""),
 		TheirStackAPIKey:       getStringWithDefault("THEIRSTACK_API_KEY", ""),
 		CareerjetAPIKey:        getStringWithDefault("CAREERJET_API_KEY", ""),
-		BoardQueries:           getListWithDefault("BOARD_QUERIES", "stage,internship,PFE,stagiaire"),
+		BoardQueries:           getListWithDefault("BOARD_QUERIES", "stage,internship,PFE,stagiaire,alternance,ingénieur,engineer,développeur"),
 		BoardCountries:         getListWithDefault("BOARD_COUNTRIES", "tn,fr"),
 		TheirStackCountries:    getListWithDefault("THEIRSTACK_COUNTRIES", ""),
 	}

@@ -60,7 +60,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	events := core.NewPublisher(config.RabbitMQURL)
 	return &Services{
 		Erase:         NewEraseService(repos.Erase),
-		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), aiClient),
+		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), repos.Prefs, aiClient),
 		Review:        NewReviewService(repos.Job, aiClient),
 		BookAdmin:     NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL),
 		Job:           NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source),

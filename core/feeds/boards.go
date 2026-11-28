@@ -84,15 +84,19 @@ func supported(countries []string, ok func(string) bool) []string {
 
 // BoardSet holds the boards that can run (built from Boards, without the disabled ones).
 type BoardSet struct {
-	boards map[string]Board
+	boards  map[string]Board
+	builds  map[string]func(BoardConfig, *Reader) Board
+	configs map[string]BoardConfig
+	reader  *Reader
 }
 
 // NewBoardSet builds every board of Boards with its config (by kind); boards returning nil are left out.
 func NewBoardSet(configs map[string]BoardConfig, r *Reader) *BoardSet {
-	set := &BoardSet{boards: map[string]Board{}}
+	set := &BoardSet{boards: map[string]Board{}, builds: map[string]func(BoardConfig, *Reader) Board{}, configs: configs, reader: r}
 	for kind, build := range Boards {
 		if b := build(configs[kind], r); b != nil {
 			set.boards[kind] = b
+			set.builds[kind] = build
 		}
 	}
 	return set
@@ -104,11 +108,30 @@ func (s *BoardSet) Enabled(kind string) bool {
 	return ok
 }
 
-// Fetch reads one page of the board of this kind.
-func (s *BoardSet) Fetch(ctx context.Context, kind string, cursor int) (BoardResult, error) {
+// Fetch reads one page of the board of this kind. extra queries (the students' terms) are searched after the
+// configured ones, by the boards that search by query; the board is rebuilt for this run with them.
+func (s *BoardSet) Fetch(ctx context.Context, kind string, cursor int, extra []string) (BoardResult, error) {
 	b, ok := s.boards[kind]
 	if !ok {
 		return BoardResult{}, fmt.Errorf("board %q is not configured", kind)
 	}
+	if len(extra) > 0 {
+		cfg := s.configs[kind]
+		cfg.Queries = mergeQueries(cfg.Queries, extra)
+		if nb := s.builds[kind](cfg, s.reader); nb != nil {
+			b = nb
+		}
+	}
 	return b.Fetch(ctx, cursor)
+}
+
+// mergeQueries appends the extra queries not already in base (case-insensitive), base first.
+func mergeQueries(base, extra []string) []string {
+	out := slices.Clone(base)
+	for _, q := range extra {
+		if q = strings.TrimSpace(q); q != "" && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, q) }) {
+			out = append(out, q)
+		}
+	}
+	return out
 }
