@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"9itchi-job-api/core"
+	"9itchi-job-api/core/logos"
 	"9itchi-job-api/models/api"
 )
 
@@ -128,7 +129,7 @@ func planFile1(dir, name string, finder *logoFinder) planRow {
 		}
 	}
 	text := strings.Join(pages, "\n")
-	row.Domain = companyDomain(text, row.Company)
+	row.Domain = logos.CompanyDomain(text, row.Company)
 	stem := strings.TrimSuffix(name, filepath.Ext(name))
 	if p := overrideLogo(dir, stem); p != "" {
 		row.Logo, row.LogoSource = p, "fichier déposé dans logos/"

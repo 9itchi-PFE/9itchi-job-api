@@ -3,6 +3,7 @@ package services
 import (
 	"9itchi-job-api/core"
 	"9itchi-job-api/core/feeds"
+	"9itchi-job-api/core/logos"
 	"9itchi-job-api/pkg/account"
 	"9itchi-job-api/pkg/ai"
 	"9itchi-job-api/repositories"
@@ -21,6 +22,7 @@ type Services struct {
 	BookAdmin     BookAdminService
 	Alert         AlertService
 	Logo          LogoService
+	LogoFinder    LogoFinderService
 	OfferRead     OfferReadService
 	CompanySearch CompanySearchService
 	Clients       *Clients
@@ -56,19 +58,28 @@ func boardConfigs(c utils.AppConfig) map[string]feeds.BoardConfig {
 func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Services {
 	aiClient := ai.New(config.AiAPIURL, config.InternalAPIKey)
 	reader := feeds.NewReader(config.CollectorUserAgent)
+	publicReader := feeds.NewPublicReader(config.CollectorUserAgent)
+	var cover CoverRenderer
+	if m := logos.NewMutool(); m != nil {
+		cover = m
+	} else {
+		utils.Logger.Logger.Warnw("mutool not found: logos are not read from book covers")
+	}
+	logoFinder := NewLogoFinderService(repos.LogoAuto, repos.Book, logos.New(publicReader.Fetch), cover, aiClient)
 	// One publisher for the whole service.
 	events := core.NewPublisher(config.RabbitMQURL)
 	return &Services{
 		Erase:         NewEraseService(repos.Erase),
-		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), repos.Prefs, aiClient),
-		Review:        NewReviewService(repos.Job, aiClient),
-		BookAdmin:     NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL),
-		Job:           NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source),
+		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), repos.Prefs, aiClient, logoFinder),
+		Review:        NewReviewService(repos.Job, aiClient, logoFinder),
+		BookAdmin:     NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL, logoFinder),
+		Job:           NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source, logoFinder),
 		Book:          NewBookService(repos.Book, repos.Job, repos.Prefs),
 		Preferences:   NewPreferencesService(repos.Prefs, repos.Job, events),
 		Alert:         NewAlertService(repos.Alert, repos.Job, events),
 		Logo:          NewLogoService(repos.Logo),
-		OfferRead:     NewOfferReadService(feeds.NewPublicReader(config.CollectorUserAgent), aiClient),
+		LogoFinder:    logoFinder,
+		OfferRead:     NewOfferReadService(publicReader, aiClient),
 		CompanySearch: NewCompanySearchService(repos.Job),
 		Clients: &Clients{
 			Ai:      aiClient,

@@ -132,11 +132,13 @@ type jobService struct {
 	prefs repositories.PreferencesRepository
 	books repositories.BookRepository
 	runs  RunRecorder
+	logos LogoQueue
 	now   func() time.Time
 }
 
-func NewJobService(repo repositories.JobRepository, prefs repositories.PreferencesRepository, books repositories.BookRepository, runs RunRecorder) JobService {
-	return &jobService{repo: repo, prefs: prefs, books: books, runs: runs, now: time.Now}
+func NewJobService(repo repositories.JobRepository, prefs repositories.PreferencesRepository, books repositories.BookRepository, runs RunRecorder,
+	logoQueue LogoQueue) JobService {
+	return &jobService{repo: repo, prefs: prefs, books: books, runs: runs, logos: logoQueue, now: time.Now}
 }
 
 // tunis is the platform's time zone, for « nouveaux aujourd'hui ».
@@ -648,6 +650,7 @@ func (s *jobService) IngestJobs(ctx context.Context, req api.IngestJobsRequest) 
 			bookIDs = append(bookIDs, id)
 		}
 	}
+	var newCompanies []string
 	books, err := s.books.Existing(ctx, bookIDs)
 	if err != nil {
 		return nil, internalError("check books", err)
@@ -680,11 +683,14 @@ func (s *jobService) IngestJobs(ctx context.Context, req api.IngestJobsRequest) 
 			continue
 		}
 		if inserted {
+			newCompanies = append(newCompanies, job.Company)
 			res.Inserted++
 		} else if updated {
 			res.Updated++
 		}
 	}
+	// Companies of new offers are queued for a logo search (POST /internal/logos/fill); nothing waits for it.
+	queueLogos(ctx, s.logos, newCompanies...)
 	return res, nil
 }
 

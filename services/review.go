@@ -43,13 +43,14 @@ type ReviewService interface {
 }
 
 type reviewService struct {
-	jobs repositories.JobRepository
-	ai   OfferExtractor
-	now  func() time.Time
+	jobs  repositories.JobRepository
+	ai    OfferExtractor
+	logos LogoQueue
+	now   func() time.Time
 }
 
-func NewReviewService(jobs repositories.JobRepository, extractor OfferExtractor) ReviewService {
-	return &reviewService{jobs: jobs, ai: extractor, now: time.Now}
+func NewReviewService(jobs repositories.JobRepository, extractor OfferExtractor, logoQueue LogoQueue) ReviewService {
+	return &reviewService{jobs: jobs, ai: extractor, logos: logoQueue, now: time.Now}
 }
 
 func (s *reviewService) today() time.Time { return s.now().UTC().Truncate(24 * time.Hour) }
@@ -256,6 +257,7 @@ func (s *reviewService) ImportPost(ctx context.Context, req api.ImportPostReques
 	if _, _, err := s.jobs.Upsert(ctx, job); err != nil {
 		return nil, internalError("import post", err)
 	}
+	queueLogos(ctx, s.logos, job.Company)
 	// The offer may already exist (same title, company and place): show the stored one.
 	stored, err := s.jobs.GetByHash(ctx, job.Hash)
 	if err != nil {

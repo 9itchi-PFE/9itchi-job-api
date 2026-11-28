@@ -25,3 +25,14 @@ func TestPDFPages(t *testing.T) {
 		assert.ErrorIs(t, err, ErrUnreadablePDF, name)
 	}
 }
+
+func TestPDFFirstPages(t *testing.T) {
+	pages, err := PDFFirstPages(testpdf.Build("a", "b", "c", "d"), 2)
+	require.NoError(t, err)
+	assert.Len(t, pages, 2, "only the first pages, however many there are")
+	pages, err = PDFFirstPages(testpdf.Build("a"), 5)
+	require.NoError(t, err)
+	assert.Len(t, pages, 1)
+	_, err = PDFFirstPages([]byte("not a pdf"), 5)
+	assert.ErrorIs(t, err, ErrUnreadablePDF)
+}

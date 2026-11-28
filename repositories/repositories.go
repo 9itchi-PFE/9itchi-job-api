@@ -8,14 +8,15 @@ import (
 
 // Repositories holds every repository plus the shared Store (pool + transactions).
 type Repositories struct {
-	Store  *Store
-	Job    JobRepository
-	Prefs  PreferencesRepository
-	Book   BookRepository
-	Source SourceRepository
-	Alert  AlertRepository
-	Erase  EraseRepository
-	Logo   LogoRepository
+	Store    *Store
+	Job      JobRepository
+	Prefs    PreferencesRepository
+	Book     BookRepository
+	Source   SourceRepository
+	Alert    AlertRepository
+	Erase    EraseRepository
+	Logo     LogoRepository
+	LogoAuto LogoAutoRepository
 }
 
 // InitRepositories connects to PostgreSQL, applies migrations and builds the repositories.
@@ -28,14 +29,15 @@ func InitRepositories(ctx context.Context, config utils.AppConfig) (*Repositorie
 		return nil, err
 	}
 	return &Repositories{
-		Store:  store,
-		Job:    NewJobRepository(store),
-		Prefs:  NewPreferencesRepository(store),
-		Book:   NewBookRepository(store),
-		Source: NewSourceRepository(store),
-		Alert:  NewAlertRepository(store),
-		Erase:  NewEraseRepository(store),
-		Logo:   NewLogoRepository(store),
+		Store:    store,
+		Job:      NewJobRepository(store),
+		Prefs:    NewPreferencesRepository(store),
+		Book:     NewBookRepository(store),
+		Source:   NewSourceRepository(store),
+		Alert:    NewAlertRepository(store),
+		Erase:    NewEraseRepository(store),
+		Logo:     NewLogoRepository(store),
+		LogoAuto: NewLogoAutoRepository(store),
 	}, nil
 }
 
