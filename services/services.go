@@ -6,6 +6,7 @@ import (
 	"9itchi-job-api/core/logos"
 	"9itchi-job-api/pkg/account"
 	"9itchi-job-api/pkg/ai"
+	"9itchi-job-api/pkg/statistics"
 	"9itchi-job-api/repositories"
 	"9itchi-job-api/utils"
 )
@@ -58,6 +59,8 @@ func boardConfigs(c utils.AppConfig) map[string]feeds.BoardConfig {
 
 func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Services {
 	aiClient := ai.New(config.AiAPIURL, config.InternalAPIKey)
+	// The admin credit tracker: keyed boards report the calls they spent.
+	stats := statistics.New(config.StatisticsAPIURL, config.InternalAPIKey)
 	reader := feeds.NewReader(config.CollectorUserAgent)
 	publicReader := feeds.NewPublicReader(config.CollectorUserAgent)
 	var cover CoverRenderer
@@ -72,7 +75,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	events := core.NewPublisher(config.RabbitMQURL)
 	return &Services{
 		Erase:         NewEraseService(repos.Erase),
-		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), repos.Prefs, aiClient, logoFinder),
+		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), repos.Prefs, aiClient, logoFinder, stats.Report),
 		Review:        NewReviewService(repos.Job, aiClient, logoFinder),
 		BookAdmin:     bookAdmin,
 		AutoPublish:   NewAutoPublishService(repos.Auto, bookAdmin),

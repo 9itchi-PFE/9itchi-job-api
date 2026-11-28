@@ -50,6 +50,8 @@ func TestCollectBoard(t *testing.T) {
 	sources := &mocks.SourceRepository{GetByIDFn: func(context.Context, string) (*db.Source, error) { return remoteOK, nil }}
 	svc := newCollect(sources, jobs, &fakeReader{}, &fakeExtractor{})
 	svc.boards = boards
+	used := map[string]int64{}
+	svc.usage = func(p string, n int64) { used[p] += n }
 	svc.terms = &mocks.PreferencesRepository{TopTermsFn: func(_ context.Context, limit int) ([]string, error) {
 		assert.Equal(t, maxStudentTerms, limit)
 		return []string{"react", "data"}, nil
@@ -68,6 +70,7 @@ func TestCollectBoard(t *testing.T) {
 	require.Len(t, sources.Results, 1)
 	assert.Equal(t, db.RunResult{State: db.SourceOK, Found: 6, Inserted: 2, Cursor: 4, Calls: 1}, sources.Results[0])
 	assert.Equal(t, 1, sources.Runs[0].Duplicates)
+	assert.Equal(t, map[string]int64{feeds.RemoteOK: 1}, used, "the paid calls reach the credit tracker")
 }
 
 func TestCollectBoardCursorWraps(t *testing.T) {
