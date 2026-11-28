@@ -233,6 +233,33 @@ func TestPFEFieldsRoundTripAndFilters(t *testing.T) {
 	assert.Error(t, err, "work_mode CHECK")
 }
 
+// The « Pour toi » filter: skills match whatever the case, and an offer with no location passes a place choice.
+func TestPreferenceSkillsAndPlaces(t *testing.T) {
+	repo := NewJobRepository(newTestStore(t))
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	sfax := job("Sfax Python", "A", "SFAX", "internship", "", now)
+	sfax.Skills = []string{"Python"}
+	tunis := job("Tunis Java", "B", "Tunis", "internship", "", now)
+	tunis.Skills = []string{"Java"}
+	nowhere := job("No location", "C", "", "internship", "", now)
+	nowhere.Skills = []string{"React"}
+	for _, j := range []*db.Job{sfax, tunis, nowhere} {
+		_, _, err := repo.Upsert(ctx, j)
+		require.NoError(t, err)
+	}
+	count := func(f db.JobFilter) int {
+		f.Limit = 10
+		_, n, err := repo.Search(ctx, f)
+		require.NoError(t, err)
+		return n
+	}
+	assert.Equal(t, 2, count(db.JobFilter{Skills: []string{"python", "JAVA"}}))
+	assert.Equal(t, 2, count(db.JobFilter{Places: []string{"Sfax"}}), "Sfax and the offer with no location")
+	assert.Equal(t, 1, count(db.JobFilter{Places: []string{"Sfax"}, Skills: []string{"python"}}))
+}
+
 func TestPublicIndex(t *testing.T) {
 	store := newTestStore(t)
 	repo := NewJobRepository(store)

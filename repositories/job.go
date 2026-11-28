@@ -125,14 +125,16 @@ func filterJobs(q *query, f db.JobFilter) string {
 		q.conds = append(q.conds, "pair_ok")
 	}
 	if len(f.Skills) > 0 {
-		q.conds = append(q.conds, "(cardinality(skills) = 0 OR skills && "+q.arg(f.Skills)+"::text[])")
+		// Case-insensitive: preferences say « python », offers « Python ».
+		q.conds = append(q.conds, "(cardinality(skills) = 0 OR EXISTS (SELECT 1 FROM unnest(skills) sk WHERE lower(sk) IN (SELECT lower(s) FROM unnest("+q.arg(f.Skills)+"::text[]) s)))")
 	}
 	if len(f.Places) > 0 {
 		patterns := make([]string, len(f.Places))
 		for i, p := range f.Places {
 			patterns[i] = "%" + likeEscaper.Replace(p) + "%"
 		}
-		place := "location ILIKE ANY(" + q.arg(patterns) + "::text[])"
+		// An offer with no location passes, like the other preferences with an unknown value.
+		place := "(COALESCE(location, '') = '' OR location ILIKE ANY(" + q.arg(patterns) + "::text[]))"
 		if f.AnyRemote {
 			place = "(" + place + " OR work_mode = 'remote')"
 		}
