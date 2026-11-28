@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"9itchi-job-api/core"
@@ -25,12 +26,23 @@ const (
 	maxLogoFill     = 50
 	// logoTryTimeout bounds the search of one company (cover, sites, icon services).
 	logoTryTimeout = 2 * time.Minute
+	// logoFindTimeout bounds POST /admin/logos/find, which the admin waits for.
+	logoFindTimeout = 45 * time.Second
+	// logoFillTimeout bounds one background batch of POST /internal/logos/fill.
+	logoFillTimeout = 20 * time.Minute
+	// logoClaimHold is how long a company taken by a batch waits before another batch may take it again (a search
+	// that ends in an error, not a miss, keeps this turn).
+	logoClaimHold = time.Hour
+	// coverPages are the pages of a book whose text may name the company's site.
+	coverPages = 5
 	// coverPad widens the box ai-api found on a cover by 4% of the page on every side (thousandths).
 	coverPad = 40
 	// maxLogoChecks bounds the images ai-api checks for one domain.
 	maxLogoChecks = 4
 	// logoSourceAdmin is a logo uploaded by the team: never replaced by a found one.
 	logoSourceAdmin = "admin"
+	// maxCoverPixels refuses a rendered cover too large to decode safely (an A4 page at 110 dpi is 1.2 megapixels).
+	maxCoverPixels = 4_000_000
 )
 
 // errAdminLogo means the company already has a logo an admin uploaded.
@@ -74,8 +86,9 @@ type BookLogos interface {
 type LogoFinderService interface {
 	LogoQueue
 	BookLogos
-	// POST /internal/logos/fill: try the queued companies whose turn has come, one at a time
-	Fill(ctx context.Context, limit int) (*api.LogoFillResponse, *models.ApiError)
+	// POST /internal/logos/fill: start trying the queued companies whose turn has come, one at a time, in the
+	// background; started is false when a batch is already running
+	StartFill(limit int) (*api.LogoFillStarted, *models.ApiError)
 	// POST /admin/logos/find: try one company now
 	Find(ctx context.Context, company string) (*api.LogoItem, *models.ApiError)
 }
@@ -90,22 +103,13 @@ type logoFinderService struct {
 	now   func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
+	// filling is true while a batch runs in this instance; claimed rows keep other instances apart.
+	filling atomic.Bool
 }
 
 func NewLogoFinderService(repo repositories.LogoAutoRepository, books LogoBooks, search LogoSearch, cover CoverRenderer, aiClient LogoAI) LogoFinderService {
 	return &logoFinderService{repo: repo, books: books, search: search, cover: cover, ai: aiClient, now: time.Now,
 		background: func(fn func(ctx context.Context)) { go fn(context.Background()) }}
-}
-
-// retryAfter is how long a company waits after its tries-th missed search: 1 day, 7 days, then 30 days.
-func retryAfter(tries int) time.Duration {
-	switch {
-	case tries <= 1:
-		return 24 * time.Hour
-	case tries == 2:
-		return 7 * 24 * time.Hour
-	}
-	return 30 * 24 * time.Hour
 }
 
 func (s *logoFinderService) Enqueue(ctx context.Context, companies []string) {
@@ -141,16 +145,35 @@ func (s *logoFinderService) BookRead(bookID string) {
 	})
 }
 
-func (s *logoFinderService) Fill(ctx context.Context, limit int) (*api.LogoFillResponse, *models.ApiError) {
+func (s *logoFinderService) StartFill(limit int) (*api.LogoFillStarted, *models.ApiError) {
 	if limit == 0 {
 		limit = defaultLogoFill
 	}
 	if limit < 1 || limit > maxLogoFill {
 		return nil, badRequest("limit must be between 1 and %d", maxLogoFill)
 	}
-	due, err := s.repo.Due(ctx, s.now(), limit)
+	if !s.filling.CompareAndSwap(false, true) {
+		return &api.LogoFillStarted{Started: false}, nil
+	}
+	s.background(func(bg context.Context) {
+		defer s.filling.Store(false)
+		ctx, cancel := context.WithTimeout(bg, logoFillTimeout)
+		defer cancel()
+		res, err := s.fill(ctx, limit)
+		if err != nil {
+			utils.Logger.Logger.Errorw("logo fill", "error", err)
+			return
+		}
+		utils.Logger.Logger.Infow("logo fill", "tried", res.Tried, "found", res.Found)
+	})
+	return &api.LogoFillStarted{Started: true}, nil
+}
+
+// fill claims up to limit due companies and tries them one at a time.
+func (s *logoFinderService) fill(ctx context.Context, limit int) (*api.LogoFillResponse, error) {
+	due, err := s.repo.Claim(ctx, limit, logoClaimHold)
 	if err != nil {
-		return nil, internalError("logo due", err)
+		return nil, err
 	}
 	out := &api.LogoFillResponse{}
 	for _, a := range due {
@@ -176,7 +199,7 @@ func (s *logoFinderService) Find(ctx context.Context, company string) (*api.Logo
 	if company == "" || len(company) > 200 {
 		return nil, badRequest("company is required (200 characters max)")
 	}
-	ctx, cancel := context.WithTimeout(ctx, logoTryTimeout)
+	ctx, cancel := context.WithTimeout(ctx, logoFindTimeout)
 	defer cancel()
 	l, err := s.attempt(ctx, CompanyKey(company), company, "")
 	switch {
@@ -190,27 +213,27 @@ func (s *logoFinderService) Find(ctx context.Context, company string) (*api.Logo
 	return &api.LogoItem{Company: l.Company, Key: l.CompanyKey, Version: l.UpdatedAt.UnixMicro(), UpdatedAt: l.UpdatedAt}, nil
 }
 
-// attempt searches one company's logo and records the outcome: found, it leaves the queue; missed, it waits its
-// next turn. A nil logo and no error is a miss.
+// attempt searches one company's logo and records the outcome: found, or the logo is an admin's, it leaves the
+// queue; missed, it waits its next turn (1 day, 7 days, then 30 days). A search cut short (cancelled, out of time)
+// or failed is no miss: it returns the error and the company keeps the turn it had.
 func (s *logoFinderService) attempt(ctx context.Context, key, company, bookID string) (*db.CompanyLogo, error) {
 	l, last, err := s.search1(ctx, key, company, bookID)
-	if err != nil || l != nil {
-		if l != nil {
-			if err := s.repo.Done(ctx, key); err != nil {
-				utils.Logger.Logger.Warnw("logo dequeue", "company", key, "error", err)
-			}
-		}
-		return l, err
+	if err == nil && l == nil && ctx.Err() != nil {
+		err = ctx.Err()
 	}
-	// The search's own context may be spent: the miss is recorded with a fresh one.
+	// The search's own context may be spent: the outcome is recorded with a fresh one.
 	rec, done := context.WithTimeout(context.Background(), 10*time.Second)
 	defer done()
-	tries, err := s.repo.Tries(rec, key)
-	if err != nil {
+	switch {
+	case l != nil || errors.Is(err, errAdminLogo):
+		if derr := s.repo.Done(rec, key); derr != nil {
+			utils.Logger.Logger.Warnw("logo dequeue", "company", key, "error", derr)
+		}
+		return l, err
+	case err != nil:
 		return nil, err
 	}
-	tries++
-	return nil, s.repo.Missed(rec, key, company, tries, s.now().Add(retryAfter(tries)), last)
+	return nil, s.repo.Missed(rec, key, company, last)
 }
 
 // domainHint is a domain the company may own; trusted when its book or its offers name it, not when guessed.
@@ -240,7 +263,7 @@ func (s *logoFinderService) search1(ctx context.Context, key, company, bookID st
 	if bookID != "" {
 		if f, err := s.books.GetFile(ctx, bookID); err == nil && f != nil {
 			pdf = f.Data
-			if pages, err := core.PDFPages(pdf, maxBookPages); err == nil {
+			if pages, err := core.PDFFirstPages(pdf, coverPages); err == nil {
 				text = strings.Join(pages, "\n")
 			}
 		}
@@ -299,7 +322,8 @@ func (s *logoFinderService) checker(ctx context.Context, company string, h domai
 		checks++
 		ok, err := s.ai.CheckLogo(ctx, ai.LogoCheckRequest{Company: company, Domain: h.domain, Image: ai.PNGImage(c.PNG)})
 		if err != nil {
-			return errors.Is(err, ai.ErrUnavailable) && h.trusted
+			// A search cut short is no outage: nothing unchecked is kept.
+			return ctx.Err() == nil && errors.Is(err, ai.ErrUnavailable) && h.trusted
 		}
 		return ok
 	}
@@ -311,6 +335,10 @@ func (s *logoFinderService) coverLogo(ctx context.Context, company string, pdf [
 	page, err := s.cover.FirstPage(ctx, pdf)
 	if err != nil {
 		utils.Logger.Logger.Warnw("book cover render", "error", err)
+		return nil
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(page))
+	if err != nil || cfg.Width*cfg.Height > maxCoverPixels {
 		return nil
 	}
 	img, err := png.Decode(bytes.NewReader(page))

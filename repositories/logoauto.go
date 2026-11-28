@@ -11,19 +11,20 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// sameCompany matches a column to a company key the way services.CompanyKey builds it.
+// sameCompany matches a column to a company key the way services.CompanyKey builds it (lower case, spaces
+// collapsed). Go folds every Unicode space and PostgreSQL only \s: a name with a rare space (U+00A0) may miss its
+// hints. Migration 0012 indexes this expression on jobs and pfe_books.
 const sameCompany = `lower(regexp_replace(btrim(%s), '\s+', ' ', 'g')) = $1`
 
 // LogoAutoRepository keeps the logos found automatically and the companies whose logo is still to find.
 type LogoAutoRepository interface {
 	// Enqueue queues companies (key -> name) that have no logo, to try now; one already queued keeps its turn.
 	Enqueue(ctx context.Context, companies map[string]string) error
-	// Due is up to limit queued companies whose turn has come and that still have no logo, oldest turn first.
-	Due(ctx context.Context, now time.Time, limit int) ([]db.LogoAttempt, error)
-	// Tries is how many searches of a company missed (0 when it is not queued).
-	Tries(ctx context.Context, key string) (int, error)
-	// Missed records a missed search: tries, the next turn and the last source tried.
-	Missed(ctx context.Context, key, company string, tries int, next time.Time, lastSource string) error
+	// Claim takes up to limit queued companies whose turn has come and that still have no logo, oldest turn first,
+	// and moves their turn hold later, so that two batches never take the same company (SKIP LOCKED).
+	Claim(ctx context.Context, limit int, hold time.Duration) ([]db.LogoAttempt, error)
+	// Missed records a missed search in one statement: tries + 1, next turn in 1 day, 7 days, then every 30 days.
+	Missed(ctx context.Context, key, company, lastSource string) error
 	// Done takes a company off the queue.
 	Done(ctx context.Context, key string) error
 	// Source is where a company's logo came from (ErrNotFound when it has none).
@@ -60,13 +61,18 @@ func (r *logoAutoRepository) Enqueue(ctx context.Context, companies map[string]s
 	return MapError(err)
 }
 
-func (r *logoAutoRepository) Due(ctx context.Context, now time.Time, limit int) ([]db.LogoAttempt, error) {
+func (r *logoAutoRepository) Claim(ctx context.Context, limit int, hold time.Duration) ([]db.LogoAttempt, error) {
 	ctx, cancel := QueryTimeout(ctx)
 	defer cancel()
 	rows, err := r.store.Conn(ctx).Query(ctx, `
-		SELECT a.company_key, a.company, a.tries FROM logo_attempts a
-		WHERE a.next_try_at <= $1 AND NOT EXISTS (SELECT 1 FROM company_logos l WHERE l.company_key = a.company_key)
-		ORDER BY a.next_try_at, a.company_key LIMIT $2`, now, limit)
+		WITH due AS (
+			SELECT a.company_key FROM logo_attempts a
+			WHERE a.next_try_at <= now() AND NOT EXISTS (SELECT 1 FROM company_logos l WHERE l.company_key = a.company_key)
+			ORDER BY a.next_try_at, a.company_key LIMIT $1
+			FOR UPDATE SKIP LOCKED)
+		UPDATE logo_attempts a SET next_try_at = now() + $2 * interval '1 second', updated_at = now()
+		FROM due WHERE a.company_key = due.company_key
+		RETURNING a.company_key, a.company, a.tries`, limit, hold.Seconds())
 	if err != nil {
 		return nil, MapError(err)
 	}
@@ -74,18 +80,7 @@ func (r *logoAutoRepository) Due(ctx context.Context, now time.Time, limit int) 
 	return out, MapError(err)
 }
 
-func (r *logoAutoRepository) Tries(ctx context.Context, key string) (int, error) {
-	ctx, cancel := QueryTimeout(ctx)
-	defer cancel()
-	var n int
-	err := r.store.Conn(ctx).QueryRow(ctx, `SELECT tries FROM logo_attempts WHERE company_key = $1`, key).Scan(&n)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
-	}
-	return n, MapError(err)
-}
-
-func (r *logoAutoRepository) Missed(ctx context.Context, key, company string, tries int, next time.Time, lastSource string) error {
+func (r *logoAutoRepository) Missed(ctx context.Context, key, company, lastSource string) error {
 	ctx, cancel := QueryTimeout(ctx)
 	defer cancel()
 	var last any
@@ -93,10 +88,12 @@ func (r *logoAutoRepository) Missed(ctx context.Context, key, company string, tr
 		last = lastSource
 	}
 	_, err := r.store.Conn(ctx).Exec(ctx, `
-		INSERT INTO logo_attempts (company_key, company, tries, next_try_at, last_source) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (company_key) DO UPDATE SET company = EXCLUDED.company, tries = EXCLUDED.tries,
-			next_try_at = EXCLUDED.next_try_at, last_source = EXCLUDED.last_source, updated_at = now()`,
-		key, company, tries, next, last)
+		INSERT INTO logo_attempts (company_key, company, tries, next_try_at, last_source)
+		VALUES ($1, $2, 1, now() + interval '1 day', $3)
+		ON CONFLICT (company_key) DO UPDATE SET company = EXCLUDED.company, tries = logo_attempts.tries + 1,
+			next_try_at = now() + CASE logo_attempts.tries + 1 WHEN 1 THEN interval '1 day' WHEN 2 THEN interval '7 days'
+				ELSE interval '30 days' END,
+			last_source = EXCLUDED.last_source, updated_at = now()`, key, company, last)
 	return MapError(err)
 }
 

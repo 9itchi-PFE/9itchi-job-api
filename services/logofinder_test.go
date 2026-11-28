@@ -28,17 +28,19 @@ var logoNow = time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 type fakeLogoAuto struct {
 	sources  map[string]string // company key -> source of its logo
 	tries    map[string]int
-	next     map[string]time.Time
 	last     map[string]string
 	queued   map[string]string
 	saved    []string // sources saved, in order
+	done     []string
 	hints    db.LogoHints
+	hintsErr error
 	due      []db.LogoAttempt
 	dueLimit int
+	hold     time.Duration
 }
 
 func newFakeLogoAuto() *fakeLogoAuto {
-	return &fakeLogoAuto{sources: map[string]string{}, tries: map[string]int{}, next: map[string]time.Time{}, last: map[string]string{},
+	return &fakeLogoAuto{sources: map[string]string{}, tries: map[string]int{}, last: map[string]string{},
 		queued: map[string]string{}}
 }
 
@@ -50,16 +52,17 @@ func (f *fakeLogoAuto) Enqueue(_ context.Context, companies map[string]string) e
 	}
 	return nil
 }
-func (f *fakeLogoAuto) Due(_ context.Context, _ time.Time, limit int) ([]db.LogoAttempt, error) {
-	f.dueLimit = limit
+func (f *fakeLogoAuto) Claim(_ context.Context, limit int, hold time.Duration) ([]db.LogoAttempt, error) {
+	f.dueLimit, f.hold = limit, hold
 	return f.due, nil
 }
-func (f *fakeLogoAuto) Tries(_ context.Context, key string) (int, error) { return f.tries[key], nil }
-func (f *fakeLogoAuto) Missed(_ context.Context, key, _ string, tries int, next time.Time, last string) error {
-	f.tries[key], f.next[key], f.last[key] = tries, next, last
+func (f *fakeLogoAuto) Missed(_ context.Context, key, _ string, last string) error {
+	f.tries[key]++
+	f.last[key] = last
 	return nil
 }
 func (f *fakeLogoAuto) Done(_ context.Context, key string) error {
+	f.done = append(f.done, key)
 	delete(f.queued, key)
 	delete(f.tries, key)
 	return nil
@@ -82,6 +85,9 @@ func (f *fakeLogoAuto) SetAuto(_ context.Context, key, company string, data []by
 	return &db.CompanyLogo{CompanyKey: key, Company: company, UpdatedAt: logoNow}, nil
 }
 func (f *fakeLogoAuto) Hints(context.Context, string) (*db.LogoHints, error) {
+	if f.hintsErr != nil {
+		return nil, f.hintsErr
+	}
 	h := f.hints
 	return &h, nil
 }
@@ -90,10 +96,14 @@ type fakeLogoSearch struct {
 	images  map[string][]logos.Candidate // domain -> what its site and the icon services give
 	guess   string
 	domains []string
+	onFind  func()
 }
 
 func (f *fakeLogoSearch) Find(_ context.Context, domain string, accept func(logos.Candidate) bool) (logos.Candidate, bool) {
 	f.domains = append(f.domains, domain)
+	if f.onFind != nil {
+		f.onFind()
+	}
 	for _, c := range f.images[domain] {
 		if accept(c) {
 			return c, true
@@ -155,14 +165,6 @@ func newTestLogoFinder(repo *fakeLogoAuto, books *fakeLogoBooks, search *fakeLog
 
 func site(t *testing.T, side int) logos.Candidate {
 	return logos.Candidate{PNG: pngOf(t, side, side), Source: logos.SourceSite, Strategy: "icons"}
-}
-
-func TestRetryAfter(t *testing.T) {
-	day := 24 * time.Hour
-	assert.Equal(t, day, retryAfter(1))
-	assert.Equal(t, 7*day, retryAfter(2))
-	assert.Equal(t, 30*day, retryAfter(3))
-	assert.Equal(t, 30*day, retryAfter(12), "capped at 30 days")
 }
 
 func TestBookCoverComesFirstAndIsCropped(t *testing.T) {
@@ -258,7 +260,6 @@ func TestCheckGate(t *testing.T) {
 			assert.Equal(t, http.StatusNotFound, apiErr.Code)
 			assert.Empty(t, repo.saved)
 			assert.Equal(t, 1, repo.tries["acme"], "the miss is recorded")
-			assert.Equal(t, logoNow.Add(24*time.Hour), repo.next["acme"])
 			assert.Equal(t, logos.SourceSite, repo.last["acme"])
 		})
 	}
@@ -290,6 +291,7 @@ func TestAdminLogoIsNeverReplaced(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, apiErr.Code)
 	assert.Empty(t, search.domains)
 	assert.Equal(t, logoSourceAdmin, repo.sources["acme"])
+	assert.Equal(t, []string{"acme"}, repo.done, "an admin logo ends the search")
 
 	// Uploaded while the search ran: the store refuses, the admin logo stays.
 	_, _, err := svc.save(context.Background(), "acme", "Acme", pngOf(t, 100, 100), logos.SourceSite)
@@ -309,8 +311,7 @@ func TestMissesWaitLonger(t *testing.T) {
 	svc := newTestLogoFinder(repo, &fakeLogoBooks{}, &fakeLogoSearch{}, nil, &fakeLogoAI{})
 	_, apiErr := svc.Find(context.Background(), "Acme")
 	assert.Equal(t, http.StatusNotFound, apiErr.Code)
-	assert.Equal(t, 3, repo.tries["acme"])
-	assert.Equal(t, logoNow.Add(30*24*time.Hour), repo.next["acme"])
+	assert.Equal(t, 3, repo.tries["acme"], "the next turn is computed by the store (integration test)")
 }
 
 func TestFill(t *testing.T) {
@@ -322,15 +323,29 @@ func TestFill(t *testing.T) {
 		return r.Company == "Acme", nil
 	}})
 
-	res, apiErr := svc.Fill(context.Background(), 0)
-	require.Nil(t, apiErr)
-	assert.Equal(t, defaultLogoFill, repo.dueLimit)
+	res, err := svc.fill(context.Background(), 7)
+	require.NoError(t, err)
+	assert.Equal(t, 7, repo.dueLimit)
+	assert.Equal(t, logoClaimHold, repo.hold)
 	assert.Equal(t, 2, res.Tried)
 	assert.Equal(t, 1, res.Found)
 	assert.Equal(t, 1, repo.tries["zeta"])
 
+	started, apiErr := svc.StartFill(0)
+	require.Nil(t, apiErr)
+	assert.True(t, started.Started)
+	assert.Equal(t, defaultLogoFill, repo.dueLimit)
+	assert.False(t, svc.filling.Load(), "the batch ended")
+
+	svc.filling.Store(true)
+	started, apiErr = svc.StartFill(5)
+	require.Nil(t, apiErr)
+	assert.False(t, started.Started, "a batch is already running")
+	assert.Equal(t, defaultLogoFill, repo.dueLimit, "no second batch")
+	svc.filling.Store(false)
+
 	for _, n := range []int{-1, 51} {
-		_, apiErr = svc.Fill(context.Background(), n)
+		_, apiErr = svc.StartFill(n)
 		require.NotNil(t, apiErr)
 		assert.Equal(t, http.StatusBadRequest, apiErr.Code)
 	}
@@ -391,4 +406,55 @@ func TestIngestQueuesTheCompaniesOfNewOffers(t *testing.T) {
 	}})
 	require.Nil(t, apiErr)
 	assert.Equal(t, []string{"Acme"}, q.companies)
+}
+
+func TestACancelledSearchIsNoMiss(t *testing.T) {
+	repo := newFakeLogoAuto()
+	repo.hints.Links = []string{"https://acme.tn/"}
+	ctx, cancel := context.WithCancel(context.Background())
+	search := &fakeLogoSearch{onFind: cancel}
+	svc := newTestLogoFinder(repo, &fakeLogoBooks{}, search, nil, &fakeLogoAI{})
+
+	_, err := svc.attempt(ctx, "acme", "Acme", "")
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, repo.tries, "not counted as a miss")
+	assert.Equal(t, []string{"acme.tn"}, search.domains, "the guess is not tried either")
+
+	_, apiErr := svc.Find(ctx, "Acme")
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
+	assert.Empty(t, repo.tries)
+}
+
+func TestAFailedSearchKeepsItsTurn(t *testing.T) {
+	repo := newFakeLogoAuto()
+	repo.hintsErr = errors.New("db down")
+	repo.due = []db.LogoAttempt{{CompanyKey: "acme", Company: "Acme"}}
+	svc := newTestLogoFinder(repo, &fakeLogoBooks{}, &fakeLogoSearch{}, nil, &fakeLogoAI{})
+	res, err := svc.fill(context.Background(), 5)
+	require.NoError(t, err)
+	assert.Equal(t, 1, res.Tried)
+	assert.Empty(t, repo.tries, "no miss: the claimed turn (an hour later) stays")
+	assert.Empty(t, repo.done)
+}
+
+func TestCheckerRejectsWhenTheSearchIsCancelled(t *testing.T) {
+	a := &fakeLogoAI{check: func(ai.LogoCheckRequest) (bool, error) { return false, ai.ErrUnavailable }}
+	svc := newTestLogoFinder(newFakeLogoAuto(), &fakeLogoBooks{}, &fakeLogoSearch{}, nil, a)
+	var last string
+	trusted := domainHint{domain: "acme.tn", trusted: true}
+	assert.True(t, svc.checker(context.Background(), "Acme", trusted, &last)(site(t, 100)), "a real outage: trusted")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.False(t, svc.checker(ctx, "Acme", trusted, &last)(site(t, 100)), "cancelled: nothing unchecked is kept")
+}
+
+func TestHugeCoverIsRefused(t *testing.T) {
+	a := &fakeLogoAI{locate: func(ai.LogoLocateRequest) (*ai.LogoBox, error) {
+		t.Error("a cover too large is not sent")
+		return nil, nil
+	}}
+	svc := newTestLogoFinder(newFakeLogoAuto(), &fakeLogoBooks{}, &fakeLogoSearch{}, &fakeCover{page: pngOf(t, 2100, 2000)}, a)
+	assert.Nil(t, svc.coverLogo(context.Background(), "Acme", []byte("%PDF")))
 }

@@ -17,6 +17,16 @@ var (
 
 // PDFPages returns the text of each page of a PDF, page 1 first; a page without text (a picture, a scan) is "".
 func PDFPages(data []byte, maxPages int) (pages []string, err error) {
+	return readPages(data, maxPages, 0)
+}
+
+// PDFFirstPages returns the text of the first n pages of a PDF at most, however many pages it has.
+func PDFFirstPages(data []byte, n int) ([]string, error) {
+	return readPages(data, 0, n)
+}
+
+// readPages reads every page (ErrTooManyPages past maxPages), or only the first first pages when first > 0.
+func readPages(data []byte, maxPages, first int) (pages []string, err error) {
 	// The PDF library can panic on malformed files: turn that into an error.
 	defer func() {
 		if r := recover(); r != nil {
@@ -34,7 +44,9 @@ func PDFPages(data []byte, maxPages int) (pages []string, err error) {
 	if n < 1 {
 		return nil, ErrUnreadablePDF
 	}
-	if n > maxPages {
+	if first > 0 {
+		n = min(n, first)
+	} else if n > maxPages {
 		return nil, ErrTooManyPages
 	}
 	pages = make([]string, n)

@@ -21,7 +21,12 @@ type LogoFillRequest struct {
 	Limit int `json:"limit"`
 }
 
-// LogoFillResponse says how many companies were tried and how many got a logo.
+// LogoFillStarted answers POST /internal/logos/fill: false when a batch is already running.
+type LogoFillStarted struct {
+	Started bool `json:"started"`
+}
+
+// LogoFillResponse is how many companies a batch tried and how many got a logo (logged).
 type LogoFillResponse struct {
 	Tried int `json:"tried"`
 	Found int `json:"found"`

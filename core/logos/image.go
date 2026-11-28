@@ -68,6 +68,9 @@ func decodeICO(data []byte) image.Image {
 		if !bytes.HasPrefix(chunk, []byte("\x89PNG")) {
 			continue // a BMP entry: too old and too small to be worth it
 		}
+		if cfg, err := png.DecodeConfig(bytes.NewReader(chunk)); err != nil || cfg.Width*cfg.Height > maxPixels {
+			continue // a PNG that would take gigabytes once decoded
+		}
 		if img, err := png.Decode(bytes.NewReader(chunk)); err == nil && (best == nil || img.Bounds().Dx() > best.Bounds().Dx()) {
 			best = img
 		}

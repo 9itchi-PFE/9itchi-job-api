@@ -77,11 +77,17 @@ func (c *Client) postLogo(ctx context.Context, path string, in, out any) error {
 	hr.Header.Set("x-api-key", c.APIKey)
 	resp, err := c.HTTP.Do(hr)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err() // the caller gave up: not an outage
+		}
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	switch {

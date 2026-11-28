@@ -54,7 +54,9 @@ func (r *logoRepository) Set(ctx context.Context, key, company string, data []by
 	if by != "" {
 		updatedBy = by
 	}
+	// An uploaded logo ends any search for one.
 	rows, err := r.store.Conn(ctx).Query(ctx, `
+		WITH searched AS (DELETE FROM logo_attempts WHERE company_key = $1)
 		INSERT INTO company_logos (company_key, company, data, updated_by) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (company_key) DO UPDATE SET company = EXCLUDED.company, data = EXCLUDED.data,
 			updated_by = EXCLUDED.updated_by, source = 'admin', updated_at = now()

@@ -26,7 +26,8 @@ func NewMutool() *Mutool {
 	return &Mutool{path: p}
 }
 
-// FirstPage renders page 1 of pdf as a PNG at 110 dpi, in a temporary folder removed afterwards.
+// FirstPage renders page 1 of pdf as a PNG at 110 dpi, in a temporary folder removed afterwards. mutool -w/-h would
+// replace -r rather than bound it: the caller checks the size of the image instead.
 func (m *Mutool) FirstPage(ctx context.Context, pdf []byte) ([]byte, error) {
 	if m == nil {
 		return nil, fmt.Errorf("mutool is not installed")

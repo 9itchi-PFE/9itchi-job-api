@@ -27,12 +27,12 @@ func (m *mockLogoFinder) Find(_ context.Context, company string) (*api.LogoItem,
 	return &api.LogoItem{Company: company, Key: "acme", Version: 7}, nil
 }
 
-func (m *mockLogoFinder) Fill(_ context.Context, limit int) (*api.LogoFillResponse, *models.ApiError) {
+func (m *mockLogoFinder) StartFill(limit int) (*api.LogoFillStarted, *models.ApiError) {
 	m.limit = limit
 	if limit > 50 {
 		return nil, &models.ApiError{Code: http.StatusBadRequest, Error: errors.New("limit must be between 1 and 50")}
 	}
-	return &api.LogoFillResponse{Tried: 3, Found: 1}, nil
+	return &api.LogoFillStarted{Started: limit != 7}, nil
 }
 
 func TestFindLogoHandler(t *testing.T) {
@@ -53,12 +53,15 @@ func TestFindLogoHandler(t *testing.T) {
 func TestFillLogosHandler(t *testing.T) {
 	m := &mockLogoFinder{}
 	w := do(FillLogos(m), http.MethodPost, "/internal/logos/fill", "/internal/logos/fill", `{"limit":5}`)
-	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, http.StatusAccepted, w.Code)
 	assert.Equal(t, 5, m.limit)
-	assert.JSONEq(t, `{"tried":3,"found":1}`, w.Body.String())
+	assert.JSONEq(t, `{"started":true}`, w.Body.String())
+	w = do(FillLogos(m), http.MethodPost, "/internal/logos/fill", "/internal/logos/fill", `{"limit":7}`)
+	assert.Equal(t, http.StatusAccepted, w.Code)
+	assert.JSONEq(t, `{"started":false}`, w.Body.String(), "a batch is already running")
 
 	w = do(FillLogos(m), http.MethodPost, "/internal/logos/fill", "/internal/logos/fill", ``)
-	assert.Equal(t, http.StatusOK, w.Code, "the body may be empty")
+	assert.Equal(t, http.StatusAccepted, w.Code, "the body may be empty")
 	assert.Equal(t, 0, m.limit)
 
 	assert.Equal(t, http.StatusBadRequest, do(FillLogos(m), http.MethodPost, "/internal/logos/fill", "/internal/logos/fill", `{"limit":"x"}`).Code)

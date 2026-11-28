@@ -282,8 +282,9 @@ func FindLogo(svc services.LogoFinderService) gin.HandlerFunc {
 	}
 }
 
-// FillLogos: POST /internal/logos/fill (x-api-key, schedule-api hourly) {"limit"} tries the queued companies whose
-// turn has come, one at a time: {"tried", "found"}. The body may be empty.
+// FillLogos: POST /internal/logos/fill (x-api-key, schedule-api hourly) {"limit"} starts trying the queued companies
+// whose turn has come, one at a time, in the background: 202 {"started"}, false when a batch is already running. The
+// body may be empty.
 func FillLogos(svc services.LogoFinderService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req api.LogoFillRequest
@@ -291,11 +292,11 @@ func FillLogos(svc services.LogoFinderService) gin.HandlerFunc {
 			models.FormatError(c, &models.ApiError{Code: http.StatusBadRequest, Error: err})
 			return
 		}
-		res, apiErr := svc.Fill(c.Request.Context(), req.Limit)
+		res, apiErr := svc.StartFill(req.Limit)
 		if apiErr != nil {
 			models.FormatError(c, apiErr)
 			return
 		}
-		c.JSON(http.StatusOK, res)
+		c.JSON(http.StatusAccepted, res)
 	}
 }

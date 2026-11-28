@@ -16,6 +16,12 @@ CREATE TABLE logo_attempts (
 );
 CREATE INDEX logo_attempts_next_try_at_idx ON logo_attempts (next_try_at);
 
+-- A company's offers and books, found by its key (repositories/logoauto.go Hints).
+CREATE INDEX jobs_company_key_idx ON jobs ((lower(regexp_replace(btrim(company), '\s+', ' ', 'g'))));
+CREATE INDEX pfe_books_company_key_idx ON pfe_books ((lower(regexp_replace(btrim(company), '\s+', ' ', 'g'))));
+
 -- +goose Down
+DROP INDEX pfe_books_company_key_idx;
+DROP INDEX jobs_company_key_idx;
 DROP TABLE logo_attempts;
 ALTER TABLE company_logos DROP COLUMN source;

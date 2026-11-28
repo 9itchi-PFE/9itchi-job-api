@@ -3,7 +3,9 @@ package logos
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -236,4 +238,34 @@ func TestGuessDomain(t *testing.T) {
 	assert.Equal(t, "kpmg.com", f.GuessDomain(context.Background(), "KPMG"))
 	assert.Equal(t, "", f.GuessDomain(context.Background(), "Acme")) // acme.tn exists but is not the company
 	assert.Equal(t, "", (*Finder)(nil).GuessDomain(context.Background(), "KPMG"))
+}
+
+// pngHeader is the start of a PNG that claims w x h pixels: enough for png.DecodeConfig.
+func pngHeader(w, h uint32) []byte {
+	ihdr := make([]byte, 17)
+	copy(ihdr, "IHDR")
+	binary.BigEndian.PutUint32(ihdr[4:], w)
+	binary.BigEndian.PutUint32(ihdr[8:], h)
+	ihdr[12], ihdr[13] = 8, 6 // 8 bits, RGBA
+	out := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d")
+	out = append(out, ihdr...)
+	return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(ihdr))
+}
+
+func TestDecodeICOSkipsAnImageTooLargeToDecode(t *testing.T) {
+	bomb, ok := pngHeader(100_000, 100_000), pngOf(t, 96, 96)
+	ico := []byte{0, 0, 1, 0, 2, 0}
+	entry := func(size, off int) []byte {
+		e := make([]byte, 16)
+		binary.LittleEndian.PutUint32(e[8:], uint32(size))
+		binary.LittleEndian.PutUint32(e[12:], uint32(off))
+		return e
+	}
+	ico = append(ico, entry(len(bomb), 38)...)
+	ico = append(ico, entry(len(ok), 38+len(bomb))...)
+	ico = append(append(ico, bomb...), ok...)
+	img := DecodeIcon(ico)
+	require.NotNil(t, img)
+	assert.Equal(t, 96, img.Bounds().Dx(), "the 10-gigapixel entry is never decoded")
+	assert.Nil(t, DecodeIcon(pngHeader(100_000, 100_000)))
 }

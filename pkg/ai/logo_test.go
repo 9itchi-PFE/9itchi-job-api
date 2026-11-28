@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,4 +50,16 @@ func TestLogoCalls(t *testing.T) {
 	assert.False(t, errors.Is(err, ErrUnavailable))
 	_, err = New("", "k").CheckLogo(context.Background(), LogoCheckRequest{})
 	assert.True(t, errors.Is(err, ErrUnavailable))
+}
+
+func TestLogoCallCancelledIsNoOutage(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-release }))
+	defer srv.Close()
+	defer close(release)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := New(srv.URL, "key").CheckLogo(ctx, LogoCheckRequest{Company: "Acme"})
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.False(t, errors.Is(err, ErrUnavailable))
 }
