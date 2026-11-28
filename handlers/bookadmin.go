@@ -169,3 +169,23 @@ func BooksHealth(svc services.BookAdminService) gin.HandlerFunc {
 		c.JSON(http.StatusOK, result)
 	}
 }
+
+// StartAutoPublish: POST /admin/books/auto-publish (admin) and /internal/books/auto-publish (x-api-key, schedule-api
+// hourly) start the backlog run in the background: 202 {"started"}, false when a run already goes on.
+func StartAutoPublish(svc services.AutoPublishService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.Start(c.Request.Context())
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusAccepted, result)
+	}
+}
+
+// AutoPublishProgress: GET /admin/books/auto-publish (admin) the current or last backlog run of this instance.
+func AutoPublishProgress(svc services.AutoPublishService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.JSON(http.StatusOK, svc.Progress())
+	}
+}

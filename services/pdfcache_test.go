@@ -40,7 +40,7 @@ func TestTheBookPDFIsReadFromTheDatabaseOnceThenFromMemory(t *testing.T) {
 		reads++
 		return &db.BookFile{BookID: "x", Data: []byte("%PDF")}, nil
 	}}
-	svc := NewBookAdminService(books, &mocks.JobRepository{}, nil, "", nil)
+	svc := NewBookAdminService(books, &mocks.JobRepository{}, nil, "", nil, nil, nil)
 	const id = "11111111-1111-4111-8111-111111111111"
 	for range 3 {
 		f, apiErr := svc.File(context.Background(), id, false)

@@ -75,6 +75,7 @@ type BookTopic struct {
 	DurationMonths *int       `db:"duration_months"`
 	StipendTND     *int       `db:"stipend_tnd"`
 	WorkMode       *string    `db:"work_mode"`
+	ReviewNote     *string    `db:"review_note"`
 }
 
 // BookEdit is what « Informations communes » changes: the book itself, and Common on every topic not yet published.
@@ -96,6 +97,15 @@ type BookCommon struct {
 	DurationMonths *int
 	StipendTND     *int
 	WorkMode       string
+}
+
+// JobFill is what the automatic publishing adds to a pending offer where it has nothing; empty = nothing to add.
+type JobFill struct {
+	Location       string
+	StartsOn       *time.Time
+	DurationMonths *int
+	WorkMode       string
+	Skills         []string
 }
 
 // BookSummary is a list row: the book and how many of its topics are still open.

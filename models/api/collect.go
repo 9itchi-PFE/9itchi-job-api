@@ -86,6 +86,8 @@ type ReviewItem struct {
 	ReviewStatus string    `json:"review_status"`
 	ClosesOn     *string   `json:"closes_on"`
 	CreatedAt    time.Time `json:"created_at"`
+	// ReviewNote says why the automatic publishing left the offer pending.
+	ReviewNote *string `json:"review_note,omitempty"`
 }
 
 // ReviewCounts are the badges of the review tabs.
@@ -117,6 +119,8 @@ type ReviewJobResponse struct {
 	Origin       string        `json:"origin"`
 	ApplyEmail   *string       `json:"apply_email"`
 	Checks       []ReviewCheck `json:"checks"`
+	// ReviewNote says why the automatic publishing left the offer pending.
+	ReviewNote *string `json:"review_note,omitempty"`
 }
 
 // EditJobRequest is PATCH /admin/jobs/:id (« Modifier »): every editable field, as it should be.

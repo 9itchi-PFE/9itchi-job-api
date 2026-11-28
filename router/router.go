@@ -70,6 +70,8 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		adminGroup.POST("/books/:id/retry", handlers.RetryBook(services.BookAdmin))
 		adminGroup.POST("/books/:id/publish", handlers.PublishBook(services.BookAdmin))
 		adminGroup.GET("/books/:id/pdf", handlers.BookPDF(services.BookAdmin, false))
+		adminGroup.POST("/books/auto-publish", handlers.StartAutoPublish(services.AutoPublish))
+		adminGroup.GET("/books/auto-publish", handlers.AutoPublishProgress(services.AutoPublish))
 		adminGroup.PUT("/logos", handlers.UploadLogo(services.Logo))
 		adminGroup.DELETE("/logos", handlers.DeleteLogo(services.Logo))
 		adminGroup.POST("/logos/find", handlers.FindLogo(services.LogoFinder))
@@ -90,6 +92,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		internalGroup.POST("/internal/offers/read", handlers.ReadOffer(services.OfferRead))
 		internalGroup.POST("/internal/companies/search", handlers.SearchCompanies(services.CompanySearch))
 		internalGroup.POST("/internal/logos/fill", handlers.FillLogos(services.LogoFinder))
+		internalGroup.POST("/internal/books/auto-publish", handlers.StartAutoPublish(services.AutoPublish))
 		internalGroup.GET("/internal/health/books", handlers.BooksHealth(services.BookAdmin))
 	}
 

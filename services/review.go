@@ -109,7 +109,7 @@ func (s *reviewService) List(ctx context.Context, q api.ReviewQuery) (*api.Revie
 			closes = &d
 		}
 		items = append(items, api.ReviewItem{ID: r.ID, Title: r.Title, Company: r.Company, Origin: r.Origin, ReviewStatus: r.ReviewStatus,
-			ClosesOn: closes, CreatedAt: r.CreatedAt})
+			ClosesOn: closes, CreatedAt: r.CreatedAt, ReviewNote: r.ReviewNote})
 	}
 	return &api.ReviewListResponse{Items: items, Total: total, Page: page, PageSize: size,
 		Counts: api.ReviewCounts{Pending: counts["pending"], Expired: counts["expired"], Hidden: counts["hidden"]}}, nil
@@ -150,7 +150,7 @@ func (s *reviewService) respond(ctx context.Context, j *db.Job) (*api.ReviewJobR
 		return nil, apiErr
 	}
 	return &api.ReviewJobResponse{JobResponse: *mapping.ToJobResponse(j), ReviewStatus: j.ReviewStatus, Origin: j.Origin,
-		ApplyEmail: j.ApplyEmail, Checks: checks}, nil
+		ApplyEmail: j.ApplyEmail, Checks: checks, ReviewNote: j.ReviewNote}, nil
 }
 
 func (s *reviewService) Get(ctx context.Context, id string) (*api.ReviewJobResponse, *models.ApiError) {

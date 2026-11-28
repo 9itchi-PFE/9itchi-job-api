@@ -74,10 +74,13 @@ func newCollect(src *mocks.SourceRepository, jobs *mocks.JobRepository, r *fakeR
 
 var medius = &db.Source{ID: sourceID, Company: "Medius", CareersURL: "https://career.medius.com/jobs", Kind: feeds.Page, Places: []string{"Tunis"}}
 
+// agentsText is long enough to be published without an admin (minPublishDescription).
+const agentsText = "Tu construis des agents IA avec LangGraph et Python, de la conception aux tests, avec l'équipe produit."
+
 func TestCollectRun(t *testing.T) {
 	stipend, months := 800, 6
 	reader := &fakeReader{postings: []feeds.Posting{
-		{Title: "End of Studies Internship - AI Agents", URL: "https://career.medius.com/jobs/1", Location: "Tunis", Text: "LangGraph, Python"},
+		{Title: "End of Studies Internship - AI Agents", URL: "https://career.medius.com/jobs/1", Location: "Tunis", Text: agentsText},
 		{Title: "Senior Backend Engineer", URL: "https://career.medius.com/jobs/2", Text: "5 years"},
 		{Title: "Stage PFE Data", URL: "https://career.medius.com/jobs/3", Text: "Power BI"},
 		{Title: "Summer Internship", URL: "https://career.medius.com/jobs/4", Text: "two months"},
@@ -113,7 +116,7 @@ func TestCollectRun(t *testing.T) {
 	assert.Equal(t, 800, *j.StipendTND)
 	assert.Equal(t, "hybrid", *j.WorkMode)
 	assert.Equal(t, "data", *j.Topic)
-	assert.Equal(t, "LangGraph, Python", j.Description, "the page's own text is kept")
+	assert.Equal(t, agentsText, j.Description, "the page's own text is kept")
 	require.Len(t, extractor.calls, 2)
 	assert.Equal(t, "2026-06-01", extractor.calls[0].Today)
 

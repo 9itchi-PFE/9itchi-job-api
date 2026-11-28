@@ -37,6 +37,8 @@ const (
 	queueWait = importTimeout
 	// maxAdminBooks bounds GET /admin/books.
 	maxAdminBooks = 200
+	// autoPublishTimeout bounds the automatic publishing of one book read (its skills are asked to ai-api).
+	autoPublishTimeout = 10 * time.Minute
 )
 
 // BookExtractor reads a run of pages of a PFE book (pkg/ai.Client).
@@ -44,8 +46,8 @@ type BookExtractor interface {
 	ExtractBook(ctx context.Context, req ai.BookRequest) (*ai.Book, error)
 }
 
-// BookAdminService is the admin's « PFE books »: a PDF is imported, ai-api proposes its topics, an admin checks
-// them and publishes. Nothing of a book reaches students before that.
+// BookAdminService is the admin's « PFE books »: a PDF is imported, ai-api proposes its topics, and the book is
+// published with its complete topics (AutoPublish); an admin checks the rest. Nothing of a book reaches students before.
 type BookAdminService interface {
 	// GET /internal/health/books: readings that failed in the last day, or seem stuck (the watch alerts on them)
 	Health(ctx context.Context) (*api.BooksHealthResponse, *models.ApiError)
@@ -65,6 +67,9 @@ type BookAdminService interface {
 	Delete(ctx context.Context, id string) *models.ApiError
 	// GET /admin/books/:id/pdf, and GET /books/:id/pdf for students (published books only)
 	File(ctx context.Context, id string, forStudent bool) (*db.BookFile, *models.ApiError)
+	// AutoPublish publishes, without an admin, the publishable pending topics of a read book (after a reading, and
+	// the backlog run); a draft book is published with them. bookPublished says a draft book was.
+	AutoPublish(ctx context.Context, id string) (topics int, bookPublished bool, err error)
 }
 
 type bookAdminService struct {
@@ -81,11 +86,15 @@ type bookAdminService struct {
 	queueWait time.Duration
 	// pdfs keeps the PDFs read lately, for viewers that ask for one byte range after another.
 	pdfs *pdfCache
+	// auto and offers fill and publish the topics read (nil auto: nothing is published automatically).
+	auto   repositories.AutoPublishRepository
+	offers OfferExtractor
 }
 
 func NewBookAdminService(books repositories.BookRepository, jobs repositories.JobRepository, extractor BookExtractor, frontendURL string,
-	bookLogos BookLogos) BookAdminService {
-	return &bookAdminService{books: books, jobs: jobs, ai: extractor, logos: bookLogos, frontendURL: strings.TrimRight(frontendURL, "/"), now: time.Now,
+	bookLogos BookLogos, auto repositories.AutoPublishRepository, offers OfferExtractor) BookAdminService {
+	return &bookAdminService{books: books, jobs: jobs, ai: extractor, logos: bookLogos, auto: auto, offers: offers,
+		frontendURL: strings.TrimRight(frontendURL, "/"), now: time.Now,
 		background: func(fn func(ctx context.Context)) { go fn(context.Background()) }, pdfs: newPDFCache(time.Now),
 		slots: make(chan struct{}, maxParallelReads), queueWait: queueWait}
 }
@@ -187,7 +196,7 @@ func (s *bookAdminService) Get(ctx context.Context, id string) (*api.AdminBookRe
 			skills = []string{}
 		}
 		res.Topics = append(res.Topics, api.BookTopicResponse{ID: t.ID, Ref: t.Ref, Title: t.Title, Topic: t.Topic, Skills: skills,
-			PdfPage: t.PdfPage, ReviewStatus: t.ReviewStatus, Ready: t.SubjectLen >= minSubject && len(t.Skills) > 0})
+			PdfPage: t.PdfPage, ReviewStatus: t.ReviewStatus, Ready: t.SubjectLen >= minSubject && len(t.Skills) > 0, ReviewNote: t.ReviewNote})
 	}
 	res.Common = commonOf(topics)
 	return &res, nil
@@ -370,10 +379,123 @@ func (s *bookAdminService) read(ctx context.Context, b *db.Book, pages []string,
 	defer cancel()
 	status, code := s.extract(ctx, b, pages, given)
 	s.finish(b.ID, status, code)
+	if status == db.BookDraft {
+		s.publishRead(b.ID)
+	}
 	if status == db.BookDraft && s.logos != nil {
 		// The book names its company now: its logo is looked for (cover first) without holding the reading slot.
 		s.logos.BookRead(b.ID)
 	}
+}
+
+// publishRead publishes a book just read with its complete topics. The reading's own context may be spent.
+func (s *bookAdminService) publishRead(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), autoPublishTimeout)
+	defer cancel()
+	n, published, err := s.AutoPublish(ctx, id)
+	if err != nil {
+		utils.Logger.Logger.Errorw("auto-publish book", "book", id, "error", err)
+		return
+	}
+	utils.Logger.Logger.Infow("auto-publish book", "book", id, "topics", n, "book_published", published)
+}
+
+func (s *bookAdminService) AutoPublish(ctx context.Context, id string) (int, bool, error) {
+	if s.auto == nil {
+		return 0, false, nil
+	}
+	b, err := s.books.GetByID(ctx, id)
+	if err != nil || b == nil || (b.Status != db.BookDraft && b.Status != db.BookPublished) {
+		return 0, false, err
+	}
+	pending, err := s.auto.PendingTopics(ctx, id, maxBookJobs)
+	if err != nil {
+		return 0, false, err
+	}
+	all, err := s.books.Topics(ctx, id, maxBookJobs)
+	if err != nil {
+		return 0, false, err
+	}
+	shared := sharedOf(all)
+	if shared.Location == "" && b.City != nil {
+		shared.Location = strings.TrimSpace(*b.City)
+	}
+	aiDown := false
+	ids := []string{}
+	for _, j := range pending {
+		if j == nil {
+			continue
+		}
+		if note := publishable(j); note != "" {
+			if j.ReviewNote == nil || *j.ReviewNote != note {
+				if err := s.auto.SetNote(ctx, j.ID, note); err != nil {
+					return 0, false, err
+				}
+			}
+			continue
+		}
+		f := fillFor(j, shared)
+		if len(j.Skills) == 0 && !aiDown {
+			f.Skills, aiDown = s.skillsOf(ctx, j)
+		}
+		if !fillEmpty(f) {
+			if err := s.auto.Fill(ctx, j.ID, f); err != nil {
+				return 0, false, err
+			}
+		}
+		ids = append(ids, j.ID)
+	}
+	if len(ids) == 0 {
+		return 0, false, nil
+	}
+	if b.Status == db.BookDraft {
+		ok, err := s.books.Publish(ctx, id, ids, "", s.today())
+		if err != nil {
+			return 0, false, err
+		}
+		if !ok {
+			return 0, false, errors.New("a topic left the book")
+		}
+		return len(ids), true, nil
+	}
+	n := 0
+	for _, j := range ids {
+		ok, err := s.jobs.SetReview(ctx, j, db.ReviewPublished, "")
+		if err != nil {
+			return n, false, err
+		}
+		if ok {
+			n++
+		}
+	}
+	return n, false, nil
+}
+
+// skillsOf asks ai-api (/ai/jobs/extract) the skills a topic's title and description name. down is true when ai-api
+// cannot answer: the caller stops asking for this book. The topic is published without skills either way.
+func (s *bookAdminService) skillsOf(ctx context.Context, j *db.Job) (skills []string, down bool) {
+	if s.offers == nil {
+		return nil, true
+	}
+	o, err := s.offers.ExtractOffer(ctx, ai.ExtractRequest{Text: j.Title + "\n\n" + j.Description, Title: j.Title, Company: j.Company,
+		Location: j.Location, Today: s.now().UTC().Format("2006-01-02")})
+	if err != nil || o == nil {
+		if err == nil || errors.Is(err, ai.ErrUnavailable) || ctx.Err() != nil {
+			return nil, true
+		}
+		utils.Logger.Logger.Warnw("topic skills", "job", j.ID, "error", err)
+		return nil, false
+	}
+	seen := map[string]bool{}
+	for _, sk := range o.Skills {
+		sk = strings.TrimSpace(sk)
+		if sk == "" || utf8.RuneCountInString(sk) > 50 || seen[strings.ToLower(sk)] || len(skills) == maxSkills {
+			continue
+		}
+		seen[strings.ToLower(sk)] = true
+		skills = append(skills, sk)
+	}
+	return skills, false
 }
 
 // finish records how a reading ended. The reading's own context may be spent: it records with a fresh one.

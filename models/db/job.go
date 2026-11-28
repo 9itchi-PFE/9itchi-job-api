@@ -33,6 +33,8 @@ type Job struct {
 	Origin       string     `db:"origin" json:"origin"`
 	SourceID     *string    `db:"source_id" json:"source_id"`
 	ReviewedAt   *time.Time `db:"reviewed_at" json:"reviewed_at"`
+	// ReviewNote says why the automatic publishing left the offer pending; nil once published.
+	ReviewNote *string `db:"review_note" json:"review_note,omitempty"`
 	// ApplyEmail is where 1-click applications are sent; never exposed in public responses.
 	ApplyEmail *string   `db:"apply_email" json:"-"`
 	CreatedAt  time.Time `db:"created_at" json:"created_at"`
@@ -65,6 +67,7 @@ type JobSummary struct {
 	Topic          *string    `db:"topic"`
 	ReviewStatus   string     `db:"review_status"`
 	Origin         string     `db:"origin"`
+	ReviewNote     *string    `db:"review_note"`
 	CreatedAt      time.Time  `db:"created_at"`
 	// Saved is true when JobFilter.UserID saved this offer.
 	Saved bool `db:"saved"`
