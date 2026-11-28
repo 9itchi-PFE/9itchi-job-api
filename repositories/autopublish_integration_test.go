@@ -58,10 +58,18 @@ func TestAutoPublishQueries(t *testing.T) {
 	board := add("Offer board", db.ReviewPending, db.OriginBoard, nil)
 	add("Offer feed", db.ReviewPending, db.OriginFeed, nil)
 	add("Offer online", db.ReviewPublished, db.OriginBoard, nil)
+	closed := add("Offer closed", db.ReviewPending, db.OriginBoard, nil)
+	_, err := store.Conn(ctx).Exec(ctx, `UPDATE jobs SET closes_on = $2 WHERE id = $1`, closed, today.AddDate(0, 0, -1))
+	require.NoError(t, err)
+	hidden := add("Topic H", db.ReviewHidden, db.OriginBook, &draft)
+	_, err = store.Conn(ctx).Exec(ctx, `UPDATE jobs SET reviewed_by = $2 WHERE id = $1`, hidden, alice)
+	require.NoError(t, err)
+	otherBook := book("Other", db.BookDraft)
+	otherHidden := add("Topic O", db.ReviewHidden, db.OriginBook, &otherBook)
 
 	ids, err := repo.DraftBooks(ctx, 10)
 	require.NoError(t, err)
-	assert.Equal(t, []string{draft}, ids)
+	assert.Equal(t, []string{draft, otherBook}, ids)
 	ids, err = repo.PublishedWithPending(ctx, 10)
 	require.NoError(t, err)
 	assert.Equal(t, []string{published}, ids)
@@ -69,18 +77,20 @@ func TestAutoPublishQueries(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{failed}, ids)
 
-	ok, err := repo.MarkRetried(ctx, draft)
+	// Marked once its reading started: the book is « importing » by then.
+	_, err = store.Conn(ctx).Exec(ctx, `UPDATE pfe_books SET status = 'importing' WHERE id = $1`, failed)
 	require.NoError(t, err)
-	assert.False(t, ok, "only a failed book")
-	ok, err = repo.MarkRetried(ctx, failed)
+	ok, err := repo.MarkRetried(ctx, failed)
 	require.NoError(t, err)
 	assert.True(t, ok)
 	ok, err = repo.MarkRetried(ctx, failed)
 	require.NoError(t, err)
 	assert.False(t, ok, "once only")
+	_, err = store.Conn(ctx).Exec(ctx, `UPDATE pfe_books SET status = 'failed' WHERE id = $1`, failed)
+	require.NoError(t, err)
 	ids, err = repo.FailedBooks(ctx, 10)
 	require.NoError(t, err)
-	assert.Empty(t, ids)
+	assert.Empty(t, ids, "failed again after its automatic reading: not listed again")
 
 	pending, err := repo.PendingTopics(ctx, draft, 10)
 	require.NoError(t, err)
@@ -88,7 +98,7 @@ func TestAutoPublishQueries(t *testing.T) {
 	assert.Equal(t, t1, pending[0].ID)
 	assert.Nil(t, pending[0].ReviewNote)
 
-	offers, err := repo.PendingOffers(ctx, 10)
+	offers, err := repo.PendingOffers(ctx, 10, today)
 	require.NoError(t, err)
 	got := []string{}
 	for _, o := range offers {
@@ -97,7 +107,7 @@ func TestAutoPublishQueries(t *testing.T) {
 	want := []string{site, board}
 	sort.Strings(got)
 	sort.Strings(want)
-	assert.Equal(t, want, got, "collected offers only: no book topic, no feed, nothing published")
+	assert.Equal(t, want, got, "collected offers still open only: no book topic, no feed, nothing published, nothing closed")
 
 	n, err := repo.CountPendingTopics(ctx)
 	require.NoError(t, err)
@@ -140,17 +150,41 @@ func TestAutoPublishQueries(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, "entreprise manquante", *rows[0].ReviewNote, "the review queue shows the note")
 
-	ok, err = books.Publish(ctx, draft, []string{t1}, "", today)
+	// An automatic publishing skips the topics an admin hid (or published) meanwhile.
+	n, err = repo.PublishBook(ctx, otherBook, []string{otherHidden}, today)
 	require.NoError(t, err)
-	require.True(t, ok)
+	assert.Zero(t, n)
+	b, err := books.GetByID(ctx, otherBook)
+	require.NoError(t, err)
+	assert.Equal(t, db.BookDraft, b.Status, "no topic published: the book stays draft")
+
+	n, err = repo.PublishBook(ctx, draft, []string{t1, hidden, anyID(t, store, "Topic 2")}, today)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "only the pending topic")
+	var status string
+	var by *string
+	require.NoError(t, store.Conn(ctx).QueryRow(ctx, `SELECT review_status, reviewed_by::text FROM jobs WHERE id = $1`, hidden).Scan(&status, &by))
+	assert.Equal(t, db.ReviewHidden, status)
+	require.NotNil(t, by)
+	assert.Equal(t, alice, *by, "the admin's review is kept")
 	var note *string
 	var reviewer *string
 	require.NoError(t, store.Conn(ctx).QueryRow(ctx, `SELECT review_note, reviewed_by::text FROM jobs WHERE id = $1`, t1).Scan(&note, &reviewer))
 	assert.Nil(t, note)
 	assert.Nil(t, reviewer, "published by no admin")
-	b, err := books.GetByID(ctx, draft)
+	b, err = books.GetByID(ctx, draft)
 	require.NoError(t, err)
 	assert.Equal(t, db.BookPublished, b.Status)
+
+	ok, err = repo.PublishPending(ctx, p1)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	ok, err = repo.PublishPending(ctx, p1)
+	require.NoError(t, err)
+	assert.False(t, ok, "already published")
+	ok, err = repo.PublishPending(ctx, hidden)
+	require.NoError(t, err)
+	assert.False(t, ok, "hidden by an admin: left hidden")
 
 	ok, err = jobs.SetReview(ctx, site, db.ReviewPublished, "")
 	require.NoError(t, err)

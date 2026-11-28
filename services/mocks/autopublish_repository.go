@@ -2,6 +2,7 @@ package mocks
 
 import (
 	"context"
+	"time"
 
 	"9itchi-job-api/models/db"
 )
@@ -13,13 +14,34 @@ type AutoPublishRepository struct {
 	DraftBooksFn           func(ctx context.Context, limit int) ([]string, error)
 	PublishedWithPendingFn func(ctx context.Context, limit int) ([]string, error)
 	FailedBooksFn          func(ctx context.Context, limit int) ([]string, error)
-	PendingOffersFn        func(ctx context.Context, limit int) ([]*db.Job, error)
-	CountPendingTopicsFn   func(ctx context.Context) (int, error)
-	FillErr, NoteErr       error
+	PendingOffersFn        func(ctx context.Context, limit int, openOn time.Time) ([]*db.Job, error)
+	// PublishBookFn and PublishPendingFn stand for the guarded publishing; nil publishes every topic named.
+	PublishBookFn        func(ctx context.Context, bookID string, jobIDs []string, day time.Time) (int, error)
+	PublishPendingFn     func(ctx context.Context, jobID string) (bool, error)
+	CountPendingTopicsFn func(ctx context.Context) (int, error)
+	FillErr, NoteErr     error
 
 	Fills   map[string]db.JobFill
 	Notes   map[string]string
 	Retried map[string]bool
+	// Published lists the topics and offers PublishBook and PublishPending were asked to publish.
+	Published []string
+}
+
+func (m *AutoPublishRepository) PublishBook(ctx context.Context, bookID string, jobIDs []string, day time.Time) (int, error) {
+	m.Published = append(m.Published, jobIDs...)
+	if m.PublishBookFn == nil {
+		return len(jobIDs), nil
+	}
+	return m.PublishBookFn(ctx, bookID, jobIDs, day)
+}
+
+func (m *AutoPublishRepository) PublishPending(ctx context.Context, jobID string) (bool, error) {
+	m.Published = append(m.Published, jobID)
+	if m.PublishPendingFn == nil {
+		return true, nil
+	}
+	return m.PublishPendingFn(ctx, jobID)
 }
 
 func (m *AutoPublishRepository) TryLock(ctx context.Context) (func(), bool, error) {
@@ -69,11 +91,11 @@ func (m *AutoPublishRepository) MarkRetried(_ context.Context, bookID string) (b
 	return true, nil
 }
 
-func (m *AutoPublishRepository) PendingOffers(ctx context.Context, limit int) ([]*db.Job, error) {
+func (m *AutoPublishRepository) PendingOffers(ctx context.Context, limit int, openOn time.Time) ([]*db.Job, error) {
 	if m.PendingOffersFn == nil {
 		return nil, nil
 	}
-	return m.PendingOffersFn(ctx, limit)
+	return m.PendingOffersFn(ctx, limit, openOn)
 }
 
 func (m *AutoPublishRepository) CountPendingTopics(ctx context.Context) (int, error) {

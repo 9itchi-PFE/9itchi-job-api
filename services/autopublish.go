@@ -2,13 +2,13 @@ package services
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"9itchi-job-api/models"
 	"9itchi-job-api/models/api"
-	"9itchi-job-api/models/db"
 	"9itchi-job-api/repositories"
 	"9itchi-job-api/utils"
 )
@@ -19,12 +19,14 @@ const (
 	// maxBacklogBooks and maxBacklogOffers bound what one run looks at.
 	maxBacklogBooks  = 500
 	maxBacklogOffers = 2000
+	// maxAutoRetries is how many failed books one run reads again, one after the other (readings share 2 slots).
+	maxAutoRetries = 2
 )
 
 // BookAutoPublisher publishes a read book's complete topics and reads a failed book again (BookAdminService).
 type BookAutoPublisher interface {
 	AutoPublish(ctx context.Context, id string) (topics int, bookPublished bool, err error)
-	Retry(ctx context.Context, id string) (*api.AdminBookResponse, *models.ApiError)
+	RetryAuto(ctx context.Context, id string, started func()) *models.ApiError
 }
 
 // AutoPublishService is the backlog run: what waits for an admin and can go online by itself does. Draft books and
@@ -41,7 +43,6 @@ type AutoPublishService interface {
 type autoPublishService struct {
 	repo  repositories.AutoPublishRepository
 	books BookAutoPublisher
-	jobs  repositories.JobRepository
 	now   func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
@@ -51,8 +52,8 @@ type autoPublishService struct {
 	progress api.AutoPublishProgress
 }
 
-func NewAutoPublishService(repo repositories.AutoPublishRepository, books BookAutoPublisher, jobs repositories.JobRepository) AutoPublishService {
-	return &autoPublishService{repo: repo, books: books, jobs: jobs, now: time.Now,
+func NewAutoPublishService(repo repositories.AutoPublishRepository, books BookAutoPublisher) AutoPublishService {
+	return &autoPublishService{repo: repo, books: books, now: time.Now,
 		background: func(fn func(ctx context.Context)) { go fn(context.Background()) }}
 }
 
@@ -143,10 +144,11 @@ func (s *autoPublishService) run(ctx context.Context) {
 	s.publishOffers(ctx)
 }
 
-// retryFailed reads again, once ever, each failed book (the reading runs in the background and publishes it if it
-// ends as a draft).
+// retryFailed reads again up to maxAutoRetries failed books, one after the other, each once ever: a book is marked
+// when its reading starts (a reading still waiting for a slot when the run ends is tried again next run), or when it
+// can never be read again (no PDF, unreadable). A book read as a draft is published as after any reading.
 func (s *autoPublishService) retryFailed(ctx context.Context) {
-	ids, err := s.repo.FailedBooks(ctx, maxBacklogBooks)
+	ids, err := s.repo.FailedBooks(ctx, maxAutoRetries)
 	if err != nil {
 		s.failed("list failed books", err)
 		return
@@ -155,25 +157,44 @@ func (s *autoPublishService) retryFailed(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		claimed, err := s.repo.MarkRetried(ctx, id)
-		if err != nil {
-			s.failed("mark retried "+id, err)
-			continue
-		}
-		if !claimed {
-			continue
-		}
-		if _, apiErr := s.books.Retry(ctx, id); apiErr != nil {
+		started := false
+		apiErr := s.books.RetryAuto(ctx, id, func() {
+			started = true
+			s.markRetried(ctx, id)
+		})
+		switch {
+		case apiErr == nil && started:
+			s.update(func(p *api.AutoPublishProgress) { p.Retried++ })
+		case apiErr == nil:
+			// It never got a slot: tried again next run.
+		case apiErr.Code == http.StatusConflict:
+			// Another reading took it meanwhile.
+		case apiErr.Code < http.StatusInternalServerError:
+			s.markRetried(ctx, id)
 			s.failed("retry book "+id, apiErr.Error)
-			continue
+		default:
+			s.failed("retry book "+id, apiErr.Error)
 		}
-		s.update(func(p *api.AutoPublishProgress) { p.Retried++ })
 	}
+}
+
+func (s *autoPublishService) markRetried(ctx context.Context, id string) {
+	rec, done := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer done()
+	if _, err := s.repo.MarkRetried(rec, id); err != nil {
+		s.failed("mark retried "+id, err)
+	}
+}
+
+// today is the current day in Tunis, as the date the closing dates are compared with.
+func (s *autoPublishService) today() time.Time {
+	y, m, d := s.now().In(tunis).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 // publishOffers publishes the complete pending collected offers; the others get the note saying what they lack.
 func (s *autoPublishService) publishOffers(ctx context.Context) {
-	offers, err := s.repo.PendingOffers(ctx, maxBacklogOffers)
+	offers, err := s.repo.PendingOffers(ctx, maxBacklogOffers, s.today())
 	if err != nil {
 		s.failed("list offers", err)
 		return
@@ -193,7 +214,8 @@ func (s *autoPublishService) publishOffers(ctx context.Context) {
 			}
 			continue
 		}
-		ok, err := s.jobs.SetReview(ctx, j.ID, db.ReviewPublished, "")
+		// Only an offer still pending: one an admin hid or published meanwhile is left as it is.
+		ok, err := s.repo.PublishPending(ctx, j.ID)
 		if err != nil {
 			s.failed("publish offer "+j.ID, err)
 			continue

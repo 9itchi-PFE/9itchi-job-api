@@ -75,7 +75,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), repos.Prefs, aiClient, logoFinder),
 		Review:        NewReviewService(repos.Job, aiClient, logoFinder),
 		BookAdmin:     bookAdmin,
-		AutoPublish:   NewAutoPublishService(repos.Auto, bookAdmin, repos.Job),
+		AutoPublish:   NewAutoPublishService(repos.Auto, bookAdmin),
 		Job:           NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source, logoFinder),
 		Book:          NewBookService(repos.Book, repos.Job, repos.Prefs),
 		Preferences:   NewPreferencesService(repos.Prefs, repos.Job, events),

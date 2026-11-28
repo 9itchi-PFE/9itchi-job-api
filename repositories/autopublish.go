@@ -2,6 +2,8 @@ package repositories
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"9itchi-job-api/models/db"
 
@@ -24,11 +26,18 @@ type AutoPublishRepository interface {
 	PublishedWithPending(ctx context.Context, limit int) ([]string, error)
 	// FailedBooks returns the failed books never read again automatically, oldest first.
 	FailedBooks(ctx context.Context, limit int) ([]string, error)
-	// MarkRetried records that a failed book is read again automatically; false when it already was (or is not failed),
-	// so that two instances never both retry it.
+	// MarkRetried records that the automatic reading of a failed book started (or can never start); false when it
+	// already was: a book is read again automatically once.
 	MarkRetried(ctx context.Context, bookID string) (bool, error)
-	// PendingOffers returns pending offers that are not book topics (site, board, link), oldest first.
-	PendingOffers(ctx context.Context, limit int) ([]*db.Job, error)
+	// PendingOffers returns pending offers that are not book topics (site, board, link) and still open on day openOn,
+	// oldest first.
+	PendingOffers(ctx context.Context, limit int, openOn time.Time) ([]*db.Job, error)
+	// PublishBook publishes, with no reviewer, the topics named that are still pending (one an admin hid or published
+	// meanwhile is skipped) and, when at least one was, the book (a published book keeps its day). It returns how
+	// many topics it published.
+	PublishBook(ctx context.Context, bookID string, jobIDs []string, day time.Time) (int, error)
+	// PublishPending publishes, with no reviewer, an offer still pending; false when it no longer is.
+	PublishPending(ctx context.Context, jobID string) (bool, error)
 	// CountPendingTopics counts the pending topics of every book.
 	CountPendingTopics(ctx context.Context) (int, error)
 	// Fill sets the fields of f on a pending offer only where the offer has none: a value it has is never replaced.
@@ -119,18 +128,64 @@ func (r *autoPublishRepository) FailedBooks(ctx context.Context, limit int) ([]s
 func (r *autoPublishRepository) MarkRetried(ctx context.Context, bookID string) (bool, error) {
 	ctx, cancel := QueryTimeout(ctx)
 	defer cancel()
-	tag, err := r.store.Conn(ctx).Exec(ctx,
-		`UPDATE pfe_books SET auto_retried_at = now() WHERE id = $1 AND status = 'failed' AND auto_retried_at IS NULL`, bookID)
+	tag, err := r.store.Conn(ctx).Exec(ctx, `UPDATE pfe_books SET auto_retried_at = now() WHERE id = $1 AND auto_retried_at IS NULL`, bookID)
 	if err != nil {
 		return false, MapError(err)
 	}
 	return tag.RowsAffected() > 0, nil
 }
 
-func (r *autoPublishRepository) PendingOffers(ctx context.Context, limit int) ([]*db.Job, error) {
+func (r *autoPublishRepository) PendingOffers(ctx context.Context, limit int, openOn time.Time) ([]*db.Job, error) {
 	return r.jobs(ctx, `SELECT `+jobColumns+` FROM jobs
 WHERE review_status = 'pending' AND book_id IS NULL AND origin IN ('site', 'board', 'link')
-ORDER BY created_at, id LIMIT $1`, limit)
+  AND (closes_on IS NULL OR closes_on >= $2::date)
+ORDER BY created_at, id LIMIT $1`, limit, openOn)
+}
+
+func (r *autoPublishRepository) PublishBook(ctx context.Context, bookID string, jobIDs []string, day time.Time) (int, error) {
+	n := 0
+	err := r.store.WithTx(ctx, func(ctx context.Context) error {
+		ctx, cancel := QueryTimeout(ctx)
+		defer cancel()
+		tag, err := r.store.Conn(ctx).Exec(ctx, `
+UPDATE jobs SET review_status = 'published', reviewed_at = now(), reviewed_by = NULL, review_note = NULL, updated_at = now()
+WHERE book_id = $1 AND id = ANY($2::uuid[]) AND review_status = 'pending'`, bookID, jobIDs)
+		if err != nil {
+			return MapError(err)
+		}
+		if n = int(tag.RowsAffected()); n == 0 {
+			return nil
+		}
+		tag, err = r.store.Conn(ctx).Exec(ctx, `
+UPDATE pfe_books SET published_on = CASE WHEN status = 'published' THEN published_on ELSE $2::date END,
+  status = 'published', import_error = '', updated_at = now()
+WHERE id = $1 AND status IN ('draft', 'published')`, bookID, day)
+		if err != nil {
+			return MapError(err)
+		}
+		if tag.RowsAffected() == 0 {
+			// The book is being read again or was deleted meanwhile: nothing is published.
+			n = 0
+			return ErrConflict
+		}
+		return nil
+	})
+	if errors.Is(err, ErrConflict) {
+		return 0, nil
+	}
+	return n, err
+}
+
+func (r *autoPublishRepository) PublishPending(ctx context.Context, jobID string) (bool, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	tag, err := r.store.Conn(ctx).Exec(ctx, `
+UPDATE jobs SET review_status = 'published', reviewed_at = now(), reviewed_by = NULL, review_note = NULL, updated_at = now()
+WHERE id = $1 AND review_status = 'pending'`, jobID)
+	if err != nil {
+		return false, MapError(err)
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 func (r *autoPublishRepository) CountPendingTopics(ctx context.Context) (int, error) {

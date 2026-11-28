@@ -44,7 +44,7 @@ type BookRepository interface {
 	ClaimRetry(ctx context.Context, id string, stuckBefore time.Time) (claimed bool, err error)
 	// Edit changes the book and applies e.Common, and the company, to its topics that are not published yet.
 	Edit(ctx context.Context, id string, e db.BookEdit) error
-	// Publish shows the book and the topics named to students (by "" = the automatic publishing). ok is false, and nothing changes, when a topic named
+	// Publish shows the book and the topics named to students. ok is false, and nothing changes, when a topic named
 	// is not a topic of this book. A book still being read, or whose reading failed, is ErrConflict.
 	Publish(ctx context.Context, id string, jobIDs []string, by string, day time.Time) (ok bool, err error)
 	// Delete removes a book that was never published, its PDF and its topics. ErrConflict for a published book.
@@ -339,14 +339,9 @@ WHERE id = $1 AND status IN ('draft', 'published')`, id, day)
 			}
 			return ErrConflict
 		}
-		// by "" is the automatic publishing: no reviewer.
-		var reviewer any
-		if by != "" {
-			reviewer = by
-		}
 		tag, err = r.store.Conn(ctx).Exec(ctx, `
 UPDATE jobs SET review_status = 'published', reviewed_at = now(), reviewed_by = $3, review_note = NULL, updated_at = now()
-WHERE book_id = $1 AND id = ANY($2::uuid[])`, id, jobIDs, reviewer)
+WHERE book_id = $1 AND id = ANY($2::uuid[])`, id, jobIDs, by)
 		if err != nil {
 			return MapError(err)
 		}

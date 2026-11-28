@@ -37,10 +37,15 @@ type fakeExtractor struct {
 	offers map[string]*ai.Offer
 	err    error
 	calls  []ai.ExtractRequest
+	// hook runs at each call (nil: nothing).
+	hook func()
 }
 
 func (f *fakeExtractor) ExtractOffer(_ context.Context, req ai.ExtractRequest) (*ai.Offer, error) {
 	f.calls = append(f.calls, req)
+	if f.hook != nil {
+		f.hook()
+	}
 	if f.err != nil {
 		return nil, f.err
 	}

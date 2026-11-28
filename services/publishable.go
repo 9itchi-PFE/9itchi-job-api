@@ -17,6 +17,8 @@ const (
 	NoteNoTitle     = "titre manquant"
 	NoteNoCompany   = "entreprise manquante"
 	NoteShortDetail = "description trop courte"
+	// NotePartialBook: the book was too long to read whole; its topics wait for an admin.
+	NotePartialBook = "livre lu en partie"
 )
 
 // publishable says why an offer (collected, or a book topic) cannot go online without an admin; "" when it can: a

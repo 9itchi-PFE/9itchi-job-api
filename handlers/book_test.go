@@ -90,7 +90,8 @@ func (m *mockBookAdmin) one(id string) (*api.AdminBookResponse, *models.ApiError
 	}
 	return &api.AdminBookResponse{BookResponse: api.BookResponse{ID: "b"}, Status: "draft"}, nil
 }
-func (m *mockBookAdmin) AutoPublish(context.Context, string) (int, bool, error) { return 0, false, nil }
+func (m *mockBookAdmin) AutoPublish(context.Context, string) (int, bool, error)     { return 0, false, nil }
+func (m *mockBookAdmin) RetryAuto(context.Context, string, func()) *models.ApiError { return nil }
 func (m *mockBookAdmin) Health(context.Context) (*api.BooksHealthResponse, *models.ApiError) {
 	return &api.BooksHealthResponse{FailedLast24h: 1}, nil
 }

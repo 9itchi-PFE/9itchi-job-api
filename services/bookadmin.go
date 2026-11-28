@@ -70,6 +70,9 @@ type BookAdminService interface {
 	// AutoPublish publishes, without an admin, the publishable pending topics of a read book (after a reading, and
 	// the backlog run); a draft book is published with them. bookPublished says a draft book was.
 	AutoPublish(ctx context.Context, id string) (topics int, bookPublished bool, err error)
+	// RetryAuto reads again a failed book and waits for the reading to end (backlog run). started is called once the
+	// reading has its slot; a book that cannot be read again is an error.
+	RetryAuto(ctx context.Context, id string, started func()) *models.ApiError
 }
 
 type bookAdminService struct {
@@ -286,44 +289,61 @@ func (s *bookAdminService) Import(ctx context.Context, adminID, filename string,
 	if err != nil {
 		return nil, internalError("create imported book", err)
 	}
-	s.background(func(bg context.Context) { s.read(bg, b, pages, given) })
+	s.background(func(bg context.Context) { s.read(bg, b, pages, given, nil) })
 	return s.Get(ctx, b.ID)
 }
 
 func (s *bookAdminService) Retry(ctx context.Context, id string) (*api.AdminBookResponse, *models.ApiError) {
+	b, pages, given, apiErr := s.claimRetry(ctx, id)
+	if apiErr != nil {
+		return nil, apiErr
+	}
+	s.background(func(bg context.Context) { s.read(bg, b, pages, given, nil) })
+	return s.Get(ctx, b.ID)
+}
+
+func (s *bookAdminService) RetryAuto(ctx context.Context, id string, started func()) *models.ApiError {
+	b, pages, given, apiErr := s.claimRetry(ctx, id)
+	if apiErr != nil {
+		return apiErr
+	}
+	s.read(ctx, b, pages, given, started)
+	return nil
+}
+
+// claimRetry checks that a book can be read again and puts it back to « importing ».
+func (s *bookAdminService) claimRetry(ctx context.Context, id string) (*db.Book, []string, bool, *models.ApiError) {
 	if !uuidRe.MatchString(id) {
-		return nil, badRequest("invalid book id")
+		return nil, nil, false, badRequest("invalid book id")
 	}
 	id = strings.ToLower(id)
 	b, err := s.books.GetByID(ctx, id)
 	if errors.Is(err, repositories.ErrNotFound) || (err == nil && b == nil) {
-		return nil, notFound("book")
+		return nil, nil, false, notFound("book")
 	}
 	if err != nil {
-		return nil, internalError("get book", err)
+		return nil, nil, false, internalError("get book", err)
 	}
 	f, err := s.books.GetFile(ctx, id)
 	if errors.Is(err, repositories.ErrNotFound) || (err == nil && f == nil) {
-		return nil, notFound("pdf")
+		return nil, nil, false, notFound("pdf")
 	}
 	if err != nil {
-		return nil, internalError("get book file", err)
+		return nil, nil, false, internalError("get book file", err)
 	}
 	pages, apiErr := pagesOf(f.Data)
 	if apiErr != nil {
-		return nil, apiErr
+		return nil, nil, false, apiErr
 	}
 	claimed, err := s.books.ClaimRetry(ctx, id, s.now().Add(-stuckAfter))
 	if err != nil {
-		return nil, internalError("claim book", err)
+		return nil, nil, false, internalError("claim book", err)
 	}
 	if !claimed {
-		return nil, &models.ApiError{Code: http.StatusConflict, Error: errors.New("this book is being read or was already read")}
+		return nil, nil, false, &models.ApiError{Code: http.StatusConflict, Error: errors.New("this book is being read or was already read")}
 	}
 	// The company stays as stored unless it is still the file's name.
-	given := b.Company != stem(f.Filename)
-	s.background(func(bg context.Context) { s.read(bg, b, pages, given) })
-	return s.Get(ctx, id)
+	return b, pages, b.Company != stem(f.Filename), nil
 }
 
 // pageRuns groups the pages that hold text into runs of at most max bytes, in order; a page longer than that is
@@ -358,7 +378,21 @@ func pageRuns(pages []string, max, limit int) (runs [][]ai.BookPage, partial boo
 }
 
 // read turns the pages of a book into topics to check and records how it went; it never returns an error to a caller.
-func (s *bookAdminService) read(ctx context.Context, b *db.Book, pages []string, given bool) {
+// started (optional) is called once the reading has its slot. A book read as a draft is then published with its
+// complete topics, after the slot is given back.
+func (s *bookAdminService) read(ctx context.Context, b *db.Book, pages []string, given bool, started func()) {
+	status := s.readInSlot(ctx, b, pages, given, started)
+	if status == db.BookDraft {
+		s.publishRead(b.ID)
+	}
+	if status == db.BookDraft && s.logos != nil {
+		// The book names its company now: its logo is looked for (cover first) without holding the reading slot.
+		s.logos.BookRead(b.ID)
+	}
+}
+
+// readInSlot reads a book while holding a reading slot and returns the status it ended in.
+func (s *bookAdminService) readInSlot(ctx context.Context, b *db.Book, pages []string, given bool, started func()) string {
 	if s.slots != nil {
 		wait := time.NewTimer(s.queueWait)
 		defer wait.Stop()
@@ -367,7 +401,10 @@ func (s *bookAdminService) read(ctx context.Context, b *db.Book, pages []string,
 			defer func() { <-s.slots }()
 		case <-wait.C:
 			s.finish(b.ID, db.BookFailed, db.BookErrAI)
-			return
+			return db.BookFailed
+		case <-ctx.Done():
+			s.finish(b.ID, db.BookFailed, db.BookErrAI)
+			return db.BookFailed
 		}
 		rec, done := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := s.books.Touch(rec, b.ID); err != nil {
@@ -375,17 +412,14 @@ func (s *bookAdminService) read(ctx context.Context, b *db.Book, pages []string,
 		}
 		done()
 	}
+	if started != nil {
+		started()
+	}
 	ctx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
 	status, code := s.extract(ctx, b, pages, given)
 	s.finish(b.ID, status, code)
-	if status == db.BookDraft {
-		s.publishRead(b.ID)
-	}
-	if status == db.BookDraft && s.logos != nil {
-		// The book names its company now: its logo is looked for (cover first) without holding the reading slot.
-		s.logos.BookRead(b.ID)
-	}
+	return status
 }
 
 // publishRead publishes a book just read with its complete topics. The reading's own context may be spent.
@@ -412,6 +446,10 @@ func (s *bookAdminService) AutoPublish(ctx context.Context, id string) (int, boo
 	if err != nil {
 		return 0, false, err
 	}
+	if b.Status == db.BookDraft && b.ImportError == db.BookErrPartial {
+		// Only the first pages were read: an admin checks the book before anything of it is shown.
+		return 0, false, s.note(ctx, pending, func(*db.Job) string { return NotePartialBook })
+	}
 	all, err := s.books.Topics(ctx, id, maxBookJobs)
 	if err != nil {
 		return 0, false, err
@@ -422,16 +460,11 @@ func (s *bookAdminService) AutoPublish(ctx context.Context, id string) (int, boo
 	}
 	aiDown := false
 	ids := []string{}
+	if err := s.note(ctx, pending, publishable); err != nil {
+		return 0, false, err
+	}
 	for _, j := range pending {
-		if j == nil {
-			continue
-		}
-		if note := publishable(j); note != "" {
-			if j.ReviewNote == nil || *j.ReviewNote != note {
-				if err := s.auto.SetNote(ctx, j.ID, note); err != nil {
-					return 0, false, err
-				}
-			}
+		if j == nil || publishable(j) != "" {
 			continue
 		}
 		f := fillFor(j, shared)
@@ -448,19 +481,14 @@ func (s *bookAdminService) AutoPublish(ctx context.Context, id string) (int, boo
 	if len(ids) == 0 {
 		return 0, false, nil
 	}
+	// Only topics still pending are published: one an admin hid or published meanwhile is left as it is.
 	if b.Status == db.BookDraft {
-		ok, err := s.books.Publish(ctx, id, ids, "", s.today())
-		if err != nil {
-			return 0, false, err
-		}
-		if !ok {
-			return 0, false, errors.New("a topic left the book")
-		}
-		return len(ids), true, nil
+		n, err := s.auto.PublishBook(ctx, id, ids, s.today())
+		return n, n > 0, err
 	}
 	n := 0
 	for _, j := range ids {
-		ok, err := s.jobs.SetReview(ctx, j, db.ReviewPublished, "")
+		ok, err := s.auto.PublishPending(ctx, j)
 		if err != nil {
 			return n, false, err
 		}
@@ -469,6 +497,21 @@ func (s *bookAdminService) AutoPublish(ctx context.Context, id string) (int, boo
 		}
 	}
 	return n, false, nil
+}
+
+// note records on each pending topic the note noteOf gives it ("" = none), unless it already has it.
+func (s *bookAdminService) note(ctx context.Context, topics []*db.Job, noteOf func(*db.Job) string) error {
+	for _, j := range topics {
+		if j == nil {
+			continue
+		}
+		if note := noteOf(j); note != "" && (j.ReviewNote == nil || *j.ReviewNote != note) {
+			if err := s.auto.SetNote(ctx, j.ID, note); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // skillsOf asks ai-api (/ai/jobs/extract) the skills a topic's title and description name. down is true when ai-api
