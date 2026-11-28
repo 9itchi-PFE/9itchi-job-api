@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,9 +54,14 @@ func (f *fakeExtractor) ExtractOffer(_ context.Context, req ai.ExtractRequest) (
 type fakeBoards struct {
 	FetchFn   func(ctx context.Context, kind string, cursor int) (feeds.BoardResult, error)
 	EnabledFn func(kind string) bool
+	mu        sync.Mutex
+	Extra     []string // the last extra queries asked for
 }
 
-func (f *fakeBoards) Fetch(ctx context.Context, kind string, cursor int) (feeds.BoardResult, error) {
+func (f *fakeBoards) Fetch(ctx context.Context, kind string, cursor int, extra []string) (feeds.BoardResult, error) {
+	f.mu.Lock()
+	f.Extra = extra
+	f.mu.Unlock()
 	return f.FetchFn(ctx, kind, cursor)
 }
 
@@ -96,12 +102,12 @@ func TestCollectRun(t *testing.T) {
 	assert.Equal(t, db.SourceRunning, res.State)
 	assert.Equal(t, []string{"page", "", "https://career.medius.com/jobs", "Tunis"}, reader.got)
 
-	require.Len(t, jobs.Upserted, 1, "the known offer is skipped, the summer internship is not a PFE")
+	require.Len(t, jobs.Upserted, 2, "the known offer is skipped; the summer internship is kept though it is not a PFE")
 	j := jobs.Upserted[0]
 	assert.Equal(t, "End of Studies Internship - AI Agents", j.Title)
 	assert.Equal(t, "Medius", j.Company, "the source's company name, not the AI's")
 	assert.Equal(t, "Medius", j.Source)
-	assert.Equal(t, db.ReviewPending, j.ReviewStatus)
+	assert.Equal(t, db.ReviewPublished, j.ReviewStatus, "read whole by the AI: online at once")
 	assert.Equal(t, db.OriginSite, j.Origin)
 	assert.Equal(t, sourceID, *j.SourceID)
 	assert.Equal(t, 800, *j.StipendTND)
@@ -112,7 +118,7 @@ func TestCollectRun(t *testing.T) {
 	assert.Equal(t, "2026-06-01", extractor.calls[0].Today)
 
 	require.Len(t, sources.Finished, 1)
-	assert.Equal(t, mocks.Finished{ID: sourceID, State: db.SourceOK, Found: 5, Inserted: 1}, sources.Finished[0])
+	assert.Equal(t, mocks.Finished{ID: sourceID, State: db.SourceOK, Found: 5, Inserted: 2}, sources.Finished[0])
 	require.Len(t, sources.Runs, 1)
 	assert.Equal(t, 1, sources.Runs[0].Duplicates)
 	assert.Equal(t, "collect", sources.Runs[0].Kind)
@@ -126,6 +132,7 @@ func TestCollectWithoutAI(t *testing.T) {
 	require.Nil(t, apiErr)
 	require.Len(t, jobs.Upserted, 1, "stored as found when ai-api is down; the admin completes it")
 	assert.Equal(t, "remote", *jobs.Upserted[0].WorkMode)
+	assert.Equal(t, db.ReviewPending, jobs.Upserted[0].ReviewStatus, "not read by the AI: waits for an admin")
 	assert.Equal(t, mocks.Finished{ID: sourceID, State: db.SourceOK, Found: 1}, sources.Finished[0])
 	assert.Equal(t, 1, sources.Runs[0].Duplicates, "an unchanged offer counts as a duplicate")
 }

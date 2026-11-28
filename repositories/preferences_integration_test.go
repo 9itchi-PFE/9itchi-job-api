@@ -4,6 +4,7 @@ package repositories
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -84,4 +85,23 @@ func TestSearchMatchFilters(t *testing.T) {
 	start := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
 	assert.Equal(t, 3, count(db.JobFilter{StartMonth: &start}), "starting in February, or not said")
 	assert.Equal(t, 1, count(db.JobFilter{Places: []string{"%"}, AnyRemote: true}), "wildcards are escaped")
+}
+
+func TestPreferencesTopTerms(t *testing.T) {
+	store := newTestStore(t)
+	repo := NewPreferencesRepository(store)
+	ctx := context.Background()
+	for i, p := range []db.Preferences{
+		{Topics: []string{"web"}, Skills: []string{"React", "Go"}},
+		{Topics: []string{"web", "data"}, Skills: []string{"react "}},
+		{Topics: []string{"data"}, Skills: []string{""}},
+	} {
+		p.UserID = fmt.Sprintf("11111111-1111-4111-8111-11111111111%d", i)
+		p.Places, p.WorkModes, p.Durations = []string{}, []string{}, []int16{}
+		_, err := repo.Save(ctx, &p)
+		require.NoError(t, err)
+	}
+	terms, err := repo.TopTerms(ctx, 3)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"data", "react", "web"}, terms, "most chosen first, lower-cased, blanks dropped")
 }

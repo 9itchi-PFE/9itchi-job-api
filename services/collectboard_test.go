@@ -36,7 +36,7 @@ func TestCollectBoard(t *testing.T) {
 	}}
 	jobs := &mocks.JobRepository{
 		KnownURLsFn: func(_ context.Context, urls []string) (map[string]bool, error) {
-			assert.Equal(t, []string{"https://b.example/1", "https://b.example/2", "https://b.example/6"}, urls, "prefiltered before any lookup")
+			assert.Equal(t, []string{"https://b.example/1", "https://b.example/2", "https://b.example/3", "https://b.example/6"}, urls, "prefiltered before any lookup")
 			return map[string]bool{}, nil
 		},
 		GetByHashFn: func(_ context.Context, hash string) (*db.Job, error) {
@@ -50,18 +50,23 @@ func TestCollectBoard(t *testing.T) {
 	sources := &mocks.SourceRepository{GetByIDFn: func(context.Context, string) (*db.Source, error) { return remoteOK, nil }}
 	svc := newCollect(sources, jobs, &fakeReader{}, &fakeExtractor{})
 	svc.boards = boards
+	svc.terms = &mocks.PreferencesRepository{TopTermsFn: func(_ context.Context, limit int) ([]string, error) {
+		assert.Equal(t, maxStudentTerms, limit)
+		return []string{"react", "data"}, nil
+	}}
 	_, apiErr := svc.RunSource(context.Background(), sourceID)
 	require.Nil(t, apiErr)
 
-	require.Len(t, jobs.Upserted, 1, "same offer elsewhere, senior, out of place, too old or without company: left out")
+	require.Len(t, jobs.Upserted, 2, "same offer elsewhere, out of place, too old or without company: left out; senior offers stay")
 	j := jobs.Upserted[0]
 	assert.Equal(t, "Acme", j.Company, "the offer's company, not the board's")
 	assert.Equal(t, "Indeed", j.Source, "where the aggregator found it")
 	assert.Equal(t, db.OriginBoard, j.Origin)
+	assert.Equal(t, []string{"react", "data"}, boards.Extra, "the students' terms are searched too")
 	assert.Equal(t, db.ReviewPending, j.ReviewStatus)
 	assert.Equal(t, "remote", *j.WorkMode)
 	require.Len(t, sources.Results, 1)
-	assert.Equal(t, db.RunResult{State: db.SourceOK, Found: 6, Inserted: 1, Cursor: 4, Calls: 1}, sources.Results[0])
+	assert.Equal(t, db.RunResult{State: db.SourceOK, Found: 6, Inserted: 2, Cursor: 4, Calls: 1}, sources.Results[0])
 	assert.Equal(t, 1, sources.Runs[0].Duplicates)
 }
 

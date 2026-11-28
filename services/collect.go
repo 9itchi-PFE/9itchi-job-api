@@ -30,6 +30,8 @@ const (
 	parallelBoards = 4
 	// A source refusing its key is paused for maxPause; other failures pause it 2^fail_count hours, at most maxPause.
 	maxPause = 24 * time.Hour
+	// maxStudentTerms bounds the students' topics and skills added to the board queries (paid calls per term).
+	maxStudentTerms = 10
 )
 
 // internshipRe spots an internship in a title or the start of a text, before any AI call.
@@ -43,8 +45,13 @@ type PostingReader interface {
 // BoardReader reads one page of a job board from a cursor (core/feeds.BoardSet); Enabled is false for a board that
 // cannot run (not built, or its key is missing).
 type BoardReader interface {
-	Fetch(ctx context.Context, kind string, cursor int) (feeds.BoardResult, error)
+	Fetch(ctx context.Context, kind string, cursor int, extra []string) (feeds.BoardResult, error)
 	Enabled(kind string) bool
+}
+
+// TermSource gives the topics and skills most students chose (repositories.PreferencesRepository).
+type TermSource interface {
+	TopTerms(ctx context.Context, limit int) ([]string, error)
 }
 
 // OfferExtractor reads one offer's fields (pkg/ai.Client).
@@ -73,6 +80,7 @@ type collectService struct {
 	jobs    repositories.JobRepository
 	reader  PostingReader
 	boards  BoardReader
+	terms   TermSource
 	ai      OfferExtractor
 	now     func() time.Time
 	// background runs work after the request returns (tests run it inline).
@@ -81,9 +89,9 @@ type collectService struct {
 	extractMu sync.Mutex
 }
 
-func NewCollectService(sources repositories.SourceRepository, jobs repositories.JobRepository, reader PostingReader, boards BoardReader,
+func NewCollectService(sources repositories.SourceRepository, jobs repositories.JobRepository, reader PostingReader, boards BoardReader, terms TermSource,
 	extractor OfferExtractor) CollectService {
-	return &collectService{sources: sources, jobs: jobs, reader: reader, boards: boards, ai: extractor, now: time.Now,
+	return &collectService{sources: sources, jobs: jobs, reader: reader, boards: boards, terms: terms, ai: extractor, now: time.Now,
 		background: func(fn func(ctx context.Context)) {
 			go fn(context.Background())
 		}}
@@ -367,7 +375,7 @@ func (s *collectService) read(ctx context.Context, src *db.Source, t *tally) ([]
 		}
 		return candidates, nil
 	}
-	res, err := s.boards.Fetch(ctx, src.Kind, src.Cursor)
+	res, err := s.boards.Fetch(ctx, src.Kind, src.Cursor, s.studentQueries(ctx))
 	t.calls = res.Calls
 	if err != nil {
 		return nil, err
@@ -424,7 +432,7 @@ func (s *collectService) store(ctx context.Context, src *db.Source, candidates [
 			break
 		}
 		extracted++
-		item := api.IngestJobItem{Title: p.Title, Company: company, Location: p.Location, ContractType: "internship", SourceURL: p.URL,
+		item := api.IngestJobItem{Title: p.Title, Company: company, Location: p.Location, ContractType: contractOf(p.Title + " " + p.Contract), SourceURL: p.URL,
 			Description: p.Text}
 		if p.PostedAt != nil {
 			item.PostedAt = p.PostedAt.Format(time.RFC3339)
@@ -435,7 +443,7 @@ func (s *collectService) store(ctx context.Context, src *db.Source, candidates [
 		offer, aiErr := s.ai.ExtractOffer(ctx, ai.ExtractRequest{Text: p.Title + "\n\n" + p.Text, Title: p.Title, Company: firstOf(p.Company, company), Location: p.Location,
 			Today: today})
 		switch {
-		case aiErr == nil && !offer.IsPFE:
+		case aiErr == nil && !offer.IsPFE && !wanted(p.Title+" "+p.Contract):
 			continue
 		case aiErr == nil:
 			applyOffer(&item, offer)
@@ -450,6 +458,10 @@ func (s *collectService) store(ctx context.Context, src *db.Source, candidates [
 			continue
 		}
 		job.ReviewStatus, job.Origin, job.SourceID = db.ReviewPending, origin, &src.ID
+		if aiErr == nil && complete(job) {
+			// Read whole by the AI: every student sees it now. The rest waits for an admin.
+			job.ReviewStatus = db.ReviewPublished
+		}
 		ins, _, err := s.jobs.Upsert(ctx, job)
 		if err != nil {
 			return err
@@ -487,4 +499,23 @@ func firstOf(a, b string) string {
 		return s
 	}
 	return b
+}
+
+// studentQueries gives the students' most chosen topics and skills as extra board queries (« react », « data »), so an offer
+// found for one student's profile is collected once and shown to every student. An error only drops them.
+func (s *collectService) studentQueries(ctx context.Context) []string {
+	if s.terms == nil {
+		return nil
+	}
+	terms, err := s.terms.TopTerms(ctx, maxStudentTerms)
+	if err != nil {
+		utils.Logger.Logger.Warnw("student terms", "error", err)
+		return nil
+	}
+	return terms
+}
+
+// complete tells whether a collected offer can go online without an admin: title, company and a description.
+func complete(job *db.Job) bool {
+	return strings.TrimSpace(job.Title) != "" && strings.TrimSpace(job.Company) != "" && strings.TrimSpace(job.Description) != ""
 }
