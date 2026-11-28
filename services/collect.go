@@ -466,7 +466,7 @@ func (s *collectService) store(ctx context.Context, src *db.Source, candidates [
 			continue
 		}
 		job.ReviewStatus, job.Origin, job.SourceID = db.ReviewPending, origin, &src.ID
-		if aiErr == nil && complete(job) {
+		if aiErr == nil && publishable(job) == "" {
 			// Read whole by the AI: every student sees it now. The rest waits for an admin.
 			job.ReviewStatus = db.ReviewPublished
 		}
@@ -522,9 +522,4 @@ func (s *collectService) studentQueries(ctx context.Context) []string {
 		return nil
 	}
 	return terms
-}
-
-// complete tells whether a collected offer can go online without an admin: title, company and a description.
-func complete(job *db.Job) bool {
-	return strings.TrimSpace(job.Title) != "" && strings.TrimSpace(job.Company) != "" && strings.TrimSpace(job.Description) != ""
 }

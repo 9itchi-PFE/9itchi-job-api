@@ -17,6 +17,7 @@ type Repositories struct {
 	Erase    EraseRepository
 	Logo     LogoRepository
 	LogoAuto LogoAutoRepository
+	Auto     AutoPublishRepository
 }
 
 // InitRepositories connects to PostgreSQL, applies migrations and builds the repositories.
@@ -38,6 +39,7 @@ func InitRepositories(ctx context.Context, config utils.AppConfig) (*Repositorie
 		Erase:    NewEraseRepository(store),
 		Logo:     NewLogoRepository(store),
 		LogoAuto: NewLogoAutoRepository(store),
+		Auto:     NewAutoPublishRepository(store),
 	}, nil
 }
 

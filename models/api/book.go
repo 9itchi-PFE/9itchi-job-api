@@ -81,6 +81,8 @@ type BookTopicResponse struct {
 	PdfPage      *int     `json:"pdf_page"`
 	ReviewStatus string   `json:"review_status"`
 	Ready        bool     `json:"ready"`
+	// ReviewNote says why the automatic publishing left the topic pending.
+	ReviewNote *string `json:"review_note,omitempty"`
 }
 
 // BookCommon is what « Informations communes » applies to every topic of a book that is not published yet. In a
@@ -134,4 +136,25 @@ type PublishBookRequest struct {
 type BooksHealthResponse struct {
 	FailedLast24h int `json:"failed_last_24h"`
 	Stuck         int `json:"stuck"`
+}
+
+// AutoPublishStarted answers POST /admin/books/auto-publish and /internal/books/auto-publish: false when a run is
+// already going on.
+type AutoPublishStarted struct {
+	Started bool `json:"started"`
+}
+
+// AutoPublishProgress is GET /admin/books/auto-publish: the current or last backlog run of this instance.
+type AutoPublishProgress struct {
+	Running         bool       `json:"running"`
+	StartedAt       *time.Time `json:"started_at"`
+	FinishedAt      *time.Time `json:"finished_at"`
+	BooksPublished  int        `json:"books_published"`
+	TopicsPublished int        `json:"topics_published"`
+	// TopicsLeft is the book topics still pending when the run ended.
+	TopicsLeft      int `json:"topics_left"`
+	OffersPublished int `json:"offers_published"`
+	// Retried is the failed books read again.
+	Retried int `json:"retried"`
+	Errors  int `json:"errors"`
 }

@@ -202,7 +202,7 @@ func (r *bookRepository) Topics(ctx context.Context, bookID string, limit int) (
 	defer cancel()
 	rows, err := r.store.Conn(ctx).Query(ctx, `
 SELECT id, ref, title, topic, skills, pdf_page, review_status, closes_on, char_length(description)::int AS subject_len,
-  location, starts_on, duration_months, stipend_tnd, work_mode
+  location, starts_on, duration_months, stipend_tnd, work_mode, review_note
 FROM jobs WHERE book_id = $1
 ORDER BY pdf_page NULLS LAST, ref NULLS LAST, title, id
 LIMIT $2`, bookID, limit)
@@ -340,7 +340,7 @@ WHERE id = $1 AND status IN ('draft', 'published')`, id, day)
 			return ErrConflict
 		}
 		tag, err = r.store.Conn(ctx).Exec(ctx, `
-UPDATE jobs SET review_status = 'published', reviewed_at = now(), reviewed_by = $3, updated_at = now()
+UPDATE jobs SET review_status = 'published', reviewed_at = now(), reviewed_by = $3, review_note = NULL, updated_at = now()
 WHERE book_id = $1 AND id = ANY($2::uuid[])`, id, jobIDs, by)
 		if err != nil {
 			return MapError(err)

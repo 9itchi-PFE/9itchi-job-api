@@ -21,6 +21,7 @@ type Services struct {
 	Collect       CollectService
 	Review        ReviewService
 	BookAdmin     BookAdminService
+	AutoPublish   AutoPublishService
 	Alert         AlertService
 	Logo          LogoService
 	LogoFinder    LogoFinderService
@@ -69,13 +70,15 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 		utils.Logger.Logger.Warnw("mutool not found: logos are not read from book covers")
 	}
 	logoFinder := NewLogoFinderService(repos.LogoAuto, repos.Book, logos.New(publicReader.Fetch), cover, aiClient)
+	bookAdmin := NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL, logoFinder, repos.Auto, aiClient)
 	// One publisher for the whole service.
 	events := core.NewPublisher(config.RabbitMQURL)
 	return &Services{
 		Erase:         NewEraseService(repos.Erase),
 		Collect:       NewCollectService(repos.Source, repos.Job, reader, feeds.NewBoardSet(boardConfigs(config), reader), repos.Prefs, aiClient, logoFinder, stats.Report),
 		Review:        NewReviewService(repos.Job, aiClient, logoFinder),
-		BookAdmin:     NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL, logoFinder),
+		BookAdmin:     bookAdmin,
+		AutoPublish:   NewAutoPublishService(repos.Auto, bookAdmin),
 		Job:           NewJobService(repos.Job, repos.Prefs, repos.Book, repos.Source, logoFinder),
 		Book:          NewBookService(repos.Book, repos.Job, repos.Prefs),
 		Preferences:   NewPreferencesService(repos.Prefs, repos.Job, events),

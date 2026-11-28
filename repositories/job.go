@@ -62,11 +62,11 @@ func NewJobRepository(store *Store) JobRepository {
 
 const summaryColumns = `id, title, company, location, contract_type, source_url, source, left(description, 300) AS snippet, posted_at,
   stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, apply_email IS NOT NULL AS easy_apply,
-  ref, pdf_page, places, topic, review_status, origin, created_at`
+  ref, pdf_page, places, topic, review_status, origin, review_note, created_at`
 
 const jobColumns = `id, title, company, location, contract_type, source_url, source, description, posted_at, hash,
   stipend_tnd, duration_months, work_mode, starts_on, closes_on, skills, pair_ok, book_id, ref, pdf_page, places, topic, apply_email,
-  review_status, origin, source_id, reviewed_at, created_at, updated_at`
+  review_status, origin, source_id, reviewed_at, review_note, created_at, updated_at`
 
 // matchExpr is how well the student's skills (me.ss) fit an offer, 0-100, NULL when the student has none: the share of
 // the offer's skills they cover, or, for an offer listing no skills, how many of them its text names (out of at most 5).
@@ -398,7 +398,11 @@ func (r *jobRepository) SetReview(ctx context.Context, id, status, by string) (b
 	if by != "" {
 		reviewer = by
 	}
-	tag, err := r.store.Conn(ctx).Exec(ctx, `UPDATE jobs SET review_status = $2, reviewed_at = now(), reviewed_by = $3, updated_at = now() WHERE id = $1`,
+	// A published offer no longer needs the note saying why it waited.
+	tag, err := r.store.Conn(ctx).Exec(ctx, `
+UPDATE jobs SET review_status = $2, reviewed_at = now(), reviewed_by = $3, updated_at = now(),
+  review_note = CASE WHEN $2 = 'published' THEN NULL ELSE review_note END
+WHERE id = $1`,
 		id, status, reviewer)
 	if err != nil {
 		return false, MapError(err)
