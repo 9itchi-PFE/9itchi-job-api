@@ -71,6 +71,7 @@ type bookAdminService struct {
 	books       repositories.BookRepository
 	jobs        repositories.JobRepository
 	ai          BookExtractor
+	logos       BookLogos
 	frontendURL string
 	now         func() time.Time
 	// background runs work after the request returns (tests run it inline).
@@ -82,8 +83,9 @@ type bookAdminService struct {
 	pdfs *pdfCache
 }
 
-func NewBookAdminService(books repositories.BookRepository, jobs repositories.JobRepository, extractor BookExtractor, frontendURL string) BookAdminService {
-	return &bookAdminService{books: books, jobs: jobs, ai: extractor, frontendURL: strings.TrimRight(frontendURL, "/"), now: time.Now,
+func NewBookAdminService(books repositories.BookRepository, jobs repositories.JobRepository, extractor BookExtractor, frontendURL string,
+	bookLogos BookLogos) BookAdminService {
+	return &bookAdminService{books: books, jobs: jobs, ai: extractor, logos: bookLogos, frontendURL: strings.TrimRight(frontendURL, "/"), now: time.Now,
 		background: func(fn func(ctx context.Context)) { go fn(context.Background()) }, pdfs: newPDFCache(time.Now),
 		slots: make(chan struct{}, maxParallelReads), queueWait: queueWait}
 }
@@ -368,6 +370,10 @@ func (s *bookAdminService) read(ctx context.Context, b *db.Book, pages []string,
 	defer cancel()
 	status, code := s.extract(ctx, b, pages, given)
 	s.finish(b.ID, status, code)
+	if status == db.BookDraft && s.logos != nil {
+		// The book names its company now: its logo is looked for (cover first) without holding the reading slot.
+		s.logos.BookRead(b.ID)
+	}
 }
 
 // finish records how a reading ended. The reading's own context may be spent: it records with a fresh one.

@@ -1,0 +1,49 @@
+package logos
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+)
+
+// coverTimeout bounds one render of a book's first page.
+const coverTimeout = 30 * time.Second
+
+// Mutool renders the first page of a PDF with the mutool command (package mupdf-tools).
+type Mutool struct {
+	path string
+}
+
+// NewMutool finds mutool on the PATH; nil when it is not installed (the book cover source is then off).
+func NewMutool() *Mutool {
+	p, err := exec.LookPath("mutool")
+	if err != nil {
+		return nil
+	}
+	return &Mutool{path: p}
+}
+
+// FirstPage renders page 1 of pdf as a PNG at 110 dpi, in a temporary folder removed afterwards.
+func (m *Mutool) FirstPage(ctx context.Context, pdf []byte) ([]byte, error) {
+	if m == nil {
+		return nil, fmt.Errorf("mutool is not installed")
+	}
+	dir, err := os.MkdirTemp("", "itchi-cover-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	in, out := filepath.Join(dir, "book.pdf"), filepath.Join(dir, "cover.png")
+	if err := os.WriteFile(in, pdf, 0o600); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, coverTimeout)
+	defer cancel()
+	if msg, err := exec.CommandContext(ctx, m.path, "draw", "-r", "110", "-F", "png", "-o", out, in, "1").CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("mutool draw: %w (%.200s)", err, msg)
+	}
+	return os.ReadFile(out)
+}

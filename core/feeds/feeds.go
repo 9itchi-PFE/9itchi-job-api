@@ -207,6 +207,34 @@ func (r *Reader) get(ctx context.Context, raw string) ([]byte, error) {
 	return r.send(ctx, http.MethodGet, raw, nil, nil)
 }
 
+// Fetch gets a URL (an image or a page, without robots.txt: core/logos reads logos and icons) and returns its body,
+// bounded by MaxBytes, and the URL it ended at after redirects.
+func (r *Reader) Fetch(ctx context.Context, raw string) ([]byte, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil || (req.URL.Scheme != "https" && req.URL.Scheme != "http") {
+		return nil, "", ErrBadURL
+	}
+	req.Header.Set("User-Agent", r.UserAgent)
+	resp, err := r.HTTP.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("fetch %s: %w", hostOf(raw), err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		return nil, "", &StatusError{Host: hostOf(raw), Code: resp.StatusCode}
+	}
+	limit := r.MaxBytes
+	if limit <= 0 {
+		limit = 4 << 20
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if err != nil {
+		return nil, "", fmt.Errorf("fetch %s: %w", hostOf(raw), err)
+	}
+	return body, resp.Request.URL.String(), nil
+}
+
 // send makes a request with extra headers (API keys) and an optional JSON body, and returns the response body,
 // bounded by MaxBytes. Errors name the host only: a URL can carry a key.
 func (r *Reader) send(ctx context.Context, method, raw string, header http.Header, body []byte) ([]byte, error) {

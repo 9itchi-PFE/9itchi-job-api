@@ -49,7 +49,8 @@ RUN apk add --no-cache \
     ca-certificates \
     tzdata \
     wget \
-    curl && \
+    curl \
+    mupdf-tools && \
     addgroup -g 1001 -S appuser && \
     adduser -u 1001 -S appuser -G appuser
 

@@ -57,7 +57,7 @@ func (r *logoRepository) Set(ctx context.Context, key, company string, data []by
 	rows, err := r.store.Conn(ctx).Query(ctx, `
 		INSERT INTO company_logos (company_key, company, data, updated_by) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (company_key) DO UPDATE SET company = EXCLUDED.company, data = EXCLUDED.data,
-			updated_by = EXCLUDED.updated_by, updated_at = now()
+			updated_by = EXCLUDED.updated_by, source = 'admin', updated_at = now()
 		RETURNING company_key, company, updated_at`, key, company, data, updatedBy)
 	if err != nil {
 		return nil, MapError(err)

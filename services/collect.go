@@ -82,6 +82,7 @@ type collectService struct {
 	boards  BoardReader
 	terms   TermSource
 	ai      OfferExtractor
+	logos   LogoQueue
 	now     func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
@@ -90,8 +91,8 @@ type collectService struct {
 }
 
 func NewCollectService(sources repositories.SourceRepository, jobs repositories.JobRepository, reader PostingReader, boards BoardReader, terms TermSource,
-	extractor OfferExtractor) CollectService {
-	return &collectService{sources: sources, jobs: jobs, reader: reader, boards: boards, terms: terms, ai: extractor, now: time.Now,
+	extractor OfferExtractor, logoQueue LogoQueue) CollectService {
+	return &collectService{sources: sources, jobs: jobs, reader: reader, boards: boards, terms: terms, ai: extractor, logos: logoQueue, now: time.Now,
 		background: func(fn func(ctx context.Context)) {
 			go fn(context.Background())
 		}}
@@ -467,6 +468,7 @@ func (s *collectService) store(ctx context.Context, src *db.Source, candidates [
 			return err
 		}
 		if ins {
+			queueLogos(ctx, s.logos, job.Company)
 			t.inserted++
 		} else {
 			t.dups++

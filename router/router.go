@@ -72,6 +72,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		adminGroup.GET("/books/:id/pdf", handlers.BookPDF(services.BookAdmin, false))
 		adminGroup.PUT("/logos", handlers.UploadLogo(services.Logo))
 		adminGroup.DELETE("/logos", handlers.DeleteLogo(services.Logo))
+		adminGroup.POST("/logos/find", handlers.FindLogo(services.LogoFinder))
 	}
 
 	// internal endpoints
@@ -88,6 +89,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		internalGroup.POST("/internal/alerts/matches", handlers.SendMatchAlerts(services.Alert))
 		internalGroup.POST("/internal/offers/read", handlers.ReadOffer(services.OfferRead))
 		internalGroup.POST("/internal/companies/search", handlers.SearchCompanies(services.CompanySearch))
+		internalGroup.POST("/internal/logos/fill", handlers.FillLogos(services.LogoFinder))
 		internalGroup.GET("/internal/health/books", handlers.BooksHealth(services.BookAdmin))
 	}
 

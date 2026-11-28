@@ -305,3 +305,30 @@ func TestPublicReaderRefusesPrivateAddresses(t *testing.T) {
 		assert.NoError(t, checkPublic(a), a)
 	}
 }
+
+func TestFetchFollowsRedirectsAndRefusesPrivateAddresses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/old":
+			http.Redirect(w, r, "/icon", http.StatusFound)
+		case "/icon":
+			fmt.Fprint(w, "png")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	r := newPublicReader("9itchibot/1.0", true)
+	body, final, err := r.Fetch(context.Background(), srv.URL+"/old")
+	require.NoError(t, err)
+	assert.Equal(t, "png", string(body))
+	assert.Equal(t, srv.URL+"/icon", final)
+	_, _, err = r.Fetch(context.Background(), srv.URL+"/missing")
+	var se *StatusError
+	require.ErrorAs(t, err, &se)
+	assert.Equal(t, http.StatusNotFound, se.Code)
+	_, _, err = r.Fetch(context.Background(), "file:///etc/passwd")
+	assert.ErrorIs(t, err, ErrBadURL)
+	_, _, err = NewPublicReader("9itchibot/1.0").Fetch(context.Background(), srv.URL+"/icon")
+	assert.ErrorIs(t, err, ErrPrivateAddress)
+}
