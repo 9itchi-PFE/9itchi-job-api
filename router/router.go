@@ -29,7 +29,8 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 	r.GET("/public/logos", handlers.ListLogos(services.Logo))
 	r.GET("/public/logos/:key", handlers.GetLogo(services.Logo))
 
-	// user endpoints; the admin closes the books and alerts sections per plan (quota key at 0 = 402)
+	// user endpoints; the admin closes the books and alerts sections per plan (quota key at 0 = 402). Only actions are
+	// closed: a student without the section still sees the books and their preferences (reads stay open).
 	access := newAccessCache(quotaSource(services))
 	books := access.RequireAccess(core.QuotaAppBooks)
 	alerts := access.RequireAccess(core.QuotaAppAlerts)
@@ -37,7 +38,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 	userGroup.Use(AuthMiddleware())
 	{
 		userGroup.GET("/jobs", handlers.ListJobs(services.Job))
-		userGroup.GET("/preferences", alerts, handlers.GetPreferences(services.Preferences))
+		userGroup.GET("/preferences", handlers.GetPreferences(services.Preferences))
 		userGroup.PUT("/preferences", alerts, handlers.SavePreferences(services.Preferences))
 		userGroup.POST("/preferences/preview", alerts, handlers.PreviewPreferences(services.Preferences))
 		userGroup.GET("/jobs/recommended", handlers.RecommendedJobs(services.Job))
@@ -46,8 +47,8 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		userGroup.GET("/jobs/:id/similar", handlers.SimilarJobs(services.Job))
 		userGroup.PUT("/jobs/:id/save", handlers.SaveJob(services.Job))
 		userGroup.DELETE("/jobs/:id/save", handlers.UnsaveJob(services.Job))
-		userGroup.GET("/books", books, handlers.ListBooks(services.Book))
-		userGroup.GET("/books/:id", books, handlers.GetBook(services.Book))
+		userGroup.GET("/books", handlers.ListBooks(services.Book))
+		userGroup.GET("/books/:id", handlers.GetBook(services.Book))
 		userGroup.GET("/books/:id/pdf", books, handlers.BookPDF(services.BookAdmin, true))
 	}
 
