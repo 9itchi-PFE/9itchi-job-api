@@ -107,7 +107,6 @@ func TestConcurrentClaimsNeverShareACompany(t *testing.T) {
 	assert.Len(t, seen, 30)
 }
 
-
 func TestAutoLogoNeverReplacesAnAdminOne(t *testing.T) {
 	store := newTestStore(t)
 	auto, logos := NewLogoAutoRepository(store), NewLogoRepository(store)
