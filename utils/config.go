@@ -25,6 +25,8 @@ type AppConfig struct {
 	AccountAPIURL string
 	// StatisticsAPIURL is the admin credit tracker (empty = off).
 	StatisticsAPIURL string
+	// PaymentsAPIURL gives the plan quotas that open or close the app sections (empty = nothing closed).
+	PaymentsAPIURL string
 	// CollectorUserAgent identifies the collector to the careers sites it reads (robots.txt rules use its first word).
 	CollectorUserAgent string
 	// FrontendURL is where the app is served: the page of a book is the source link of its topics.
@@ -55,6 +57,7 @@ func LoadConfig() AppConfig {
 		AiAPIURL:               getStringWithDefault("AI_API_URL", "http://9itchi-ai-api:8083"),
 		AccountAPIURL:          getStringWithDefault("ACCOUNT_API_URL", "http://9itchi-account-api:8081"),
 		StatisticsAPIURL:       getStringWithDefault("STATISTICS_API_URL", "http://9itchi-statistics-api:8090"),
+		PaymentsAPIURL:         getStringWithDefault("PAYMENTS_API_URL", "http://9itchi-payments-api:8089"),
 		CollectorUserAgent:     getStringWithDefault("COLLECTOR_USER_AGENT", "9itchiBot/1.0 (+https://9itchi.tn/bot)"),
 		FrontendURL:            getStringWithDefault("FRONTEND_URL", "http://localhost:3000"),
 		AdzunaAppID:            getStringWithDefault("ADZUNA_APP_ID", ""),
