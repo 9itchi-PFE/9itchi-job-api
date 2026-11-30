@@ -177,6 +177,10 @@ func TestPublicOffersHandler(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	w = do(PublicOffers(&mockJobService{}), http.MethodGet, "/public/offers?city=nowhere", "/public/offers", "")
 	assert.Equal(t, http.StatusNotFound, w.Code)
+	w = do(PublicOffers(&mockJobService{}), http.MethodGet, "/public/offers?months=2-5", "/public/offers", "")
+	assert.Equal(t, http.StatusBadRequest, w.Code, "an unknown duration range")
+	w = do(PublicOffers(&mockJobService{}), http.MethodGet, "/public/offers?sort=random", "/public/offers", "")
+	assert.Equal(t, http.StatusBadRequest, w.Code, "an unknown order")
 }
 
 func TestIngestJobsHandler(t *testing.T) {

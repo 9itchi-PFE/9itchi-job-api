@@ -228,12 +228,14 @@ func TestPublicJob(t *testing.T) {
 	assert.Equal(t, 800, *res.StipendTND)
 	assert.False(t, res.Closed)
 	assert.Equal(t, "PFE book 2027", res.BookTitle)
+	assert.Equal(t, &bookID, res.BookID)
 	assert.Equal(t, fixedNow, res.PostedAt, "the date search engines show")
 
 	res, apiErr = svc(job("", &past, nil), nil).PublicJob(context.Background(), id)
 	require.Nil(t, apiErr)
 	assert.True(t, res.Closed, "a closed offer still opens, marked closed")
 	assert.Empty(t, res.BookTitle)
+	assert.Nil(t, res.BookID)
 
 	for name, tc := range map[string]struct {
 		id   string
