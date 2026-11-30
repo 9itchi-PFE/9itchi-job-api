@@ -82,7 +82,7 @@ const (
 	ReviewHidden    = "hidden"
 	// ReviewArchived is a topic of an archived book: published again when the book is restored.
 	ReviewArchived = "archived"
-	// ReviewAny lists offers in every state (admin).
+	// ReviewAny lists offers in every state but archived (admin: an archived topic went away with its book).
 	ReviewAny = "any"
 
 	OriginFeed = "feed"
@@ -119,7 +119,7 @@ type JobFilter struct {
 	ExcludeID  string     // leave this offer out (similar offers)
 	// OpenOn hides offers whose closing date is before this day (nil = keep closed offers).
 	OpenOn *time.Time
-	// Review keeps offers in one review state; "" keeps published ones (what students see), ReviewAny keeps all.
+	// Review keeps offers in one review state; "" keeps published ones (what students see), ReviewAny keeps all but archived.
 	Review string
 	// ClosedBefore keeps offers whose closing date is before this day (admin « Date dépassée »).
 	ClosedBefore *time.Time

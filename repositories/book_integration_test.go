@@ -365,6 +365,11 @@ func TestImportedBook(t *testing.T) {
 	gone, err := jobs.GetByID(ctx, j1)
 	require.NoError(t, err)
 	assert.Equal(t, db.ReviewArchived, gone.ReviewStatus)
+	inAdmin, _, err := jobs.Search(ctx, db.JobFilter{Review: db.ReviewAny, Limit: 50})
+	require.NoError(t, err)
+	for _, j := range inAdmin {
+		assert.NotEqual(t, j1, j.ID, "the admin's lists leave out the topics of an archived book")
+	}
 	changed, err := jobs.SetReview(ctx, j1, db.ReviewPublished, admin)
 	require.NoError(t, err)
 	assert.False(t, changed, "a topic of an archived book is not published alone")

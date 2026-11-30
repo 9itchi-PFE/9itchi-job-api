@@ -174,6 +174,8 @@ func filterJobs(q *query, f db.JobFilter) string {
 	case "":
 		q.conds = append(q.conds, "review_status = 'published'")
 	case db.ReviewAny:
+		// The topics of an archived book left with it: they are no offer to look after.
+		q.conds = append(q.conds, "review_status <> 'archived'")
 	default:
 		q.conds = append(q.conds, "review_status = "+q.arg(f.Review))
 	}
