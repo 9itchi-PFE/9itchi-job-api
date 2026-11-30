@@ -333,9 +333,41 @@ func TestImportedBook(t *testing.T) {
 	kept, err := jobs.GetByID(ctx, j1)
 	require.NoError(t, err)
 	assert.Equal(t, "Novapay", kept.Company)
-	assert.ErrorIs(t, books.Delete(ctx, b.ID), ErrConflict, "a published book is not deleted")
 
-	// A book never published goes with its PDF and its topics; a published topic of it would stay.
+	// Archiving takes the book and its published topics away from students; restoring brings back the same ones.
+	beforeArchive, err := books.AdminGet(ctx, b.ID)
+	require.NoError(t, err)
+	require.NoError(t, books.Archive(ctx, b.ID))
+	arch, err := books.AdminGet(ctx, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, db.BookArchived, arch.Status)
+	assert.Equal(t, 0, arch.Published)
+	assert.Equal(t, beforeArchive.Published, arch.Archived)
+	assert.Equal(t, beforeArchive.Pending, arch.Pending, "a topic that waits keeps waiting")
+	_, total, err = books.List(ctx, today, 10, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 1, total, "students no longer see an archived book")
+	gone, err := jobs.GetByID(ctx, j1)
+	require.NoError(t, err)
+	assert.Equal(t, db.ReviewArchived, gone.ReviewStatus)
+	changed, err := jobs.SetReview(ctx, j1, db.ReviewPublished, admin)
+	require.NoError(t, err)
+	assert.False(t, changed, "a topic of an archived book is not published alone")
+	assert.ErrorIs(t, books.Archive(ctx, b.ID), ErrConflict, "an archived book is not archived twice")
+	_, err = books.Publish(ctx, b.ID, []string{j1}, admin, today)
+	assert.ErrorIs(t, err, ErrConflict, "an archived book is restored, not published")
+	require.NoError(t, books.Unarchive(ctx, b.ID))
+	back, err := books.AdminGet(ctx, b.ID)
+	require.NoError(t, err)
+	assert.Equal(t, db.BookPublished, back.Status)
+	assert.Equal(t, beforeArchive.Published, back.Published)
+	assert.Equal(t, 0, back.Archived)
+	assert.Equal(t, beforeArchive.PublishedOn, back.PublishedOn, "the book keeps its first day")
+	assert.ErrorIs(t, books.Unarchive(ctx, b.ID), ErrConflict)
+	assert.ErrorIs(t, books.Archive(ctx, "00000000-0000-4000-8000-000000000000"), ErrNotFound)
+	assert.ErrorIs(t, books.Unarchive(ctx, "00000000-0000-4000-8000-000000000000"), ErrNotFound)
+
+	// A book never published goes with its PDF and its topics.
 	d, err := books.CreateImported(ctx, &db.Book{Company: "Brouillon", Title: "T", Year: 2027, PublishedOn: today, Status: db.BookImporting},
 		&db.BookFile{Filename: "b.pdf", Size: len(pdf), Data: pdf})
 	require.NoError(t, err)
@@ -367,6 +399,13 @@ func TestImportedBook(t *testing.T) {
 	_, err = jobs.GetByID(ctx, draftID)
 	assert.ErrorIs(t, err, ErrNotFound)
 	assert.ErrorIs(t, books.Delete(ctx, d.ID), ErrNotFound)
+
+	// A published book is deleted with every topic, published ones included.
+	require.NoError(t, books.Delete(ctx, b.ID))
+	_, err = books.GetByID(ctx, b.ID)
+	assert.ErrorIs(t, err, ErrNotFound)
+	_, err = jobs.GetByID(ctx, j1)
+	assert.ErrorIs(t, err, ErrNotFound)
 }
 
 // anyID finds an offer by title in any review state.

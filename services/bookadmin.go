@@ -63,8 +63,12 @@ type BookAdminService interface {
 	Edit(ctx context.Context, id string, req api.EditBookRequest) (*api.AdminBookResponse, *models.ApiError)
 	// POST /admin/books/:id/publish: show the book and the chosen topics to students
 	Publish(ctx context.Context, adminID, id string, req api.PublishBookRequest) (*api.AdminBookResponse, *models.ApiError)
-	// DELETE /admin/books/:id: drop a book that was never published, with its PDF and its topics
+	// DELETE /admin/books/:id: drop a book in any state, with its PDF and all its topics (published ones too)
 	Delete(ctx context.Context, id string) *models.ApiError
+	// POST /admin/books/:id/archive: a published book and its published topics leave the students' view, nothing is lost
+	Archive(ctx context.Context, id string) (*api.AdminBookResponse, *models.ApiError)
+	// POST /admin/books/:id/unarchive: an archived book is published again with the topics it had published
+	Unarchive(ctx context.Context, id string) (*api.AdminBookResponse, *models.ApiError)
 	// GET /admin/books/:id/pdf, and GET /books/:id/pdf for students (published books only)
 	File(ctx context.Context, id string, forStudent bool) (*db.BookFile, *models.ApiError)
 	// AutoPublish publishes, without an admin, the publishable pending topics of a read book (after a reading, and
@@ -107,7 +111,7 @@ func (s *bookAdminService) today() time.Time { return s.now().UTC().Truncate(24 
 func toAdminBook(b *db.AdminBook) api.AdminBookResponse {
 	res := api.AdminBookResponse{BookResponse: mapping.ToBookResponse(&b.Book), Status: b.Status, ImportError: b.ImportError,
 		FileName: b.Filename, FileSize: b.FileSize,
-		Counts: api.BookTopicCounts{Pending: b.Pending, Published: b.Published, Hidden: b.Hidden}}
+		Counts: api.BookTopicCounts{Pending: b.Pending, Published: b.Published, Hidden: b.Hidden, Archived: b.Archived}}
 	res.HasPDF = b.Filename != nil
 	return res
 }
@@ -742,12 +746,35 @@ func (s *bookAdminService) Delete(ctx context.Context, id string) *models.ApiErr
 	switch {
 	case errors.Is(err, repositories.ErrNotFound):
 		return notFound("book")
-	case errors.Is(err, repositories.ErrConflict):
-		return &models.ApiError{Code: http.StatusConflict, Error: errors.New("a published book cannot be deleted: hide its topics instead")}
 	case err != nil:
 		return internalError("delete book", err)
 	}
 	return nil
+}
+
+func (s *bookAdminService) Archive(ctx context.Context, id string) (*api.AdminBookResponse, *models.ApiError) {
+	return s.move(ctx, id, s.books.Archive, "only a published book can be archived")
+}
+
+func (s *bookAdminService) Unarchive(ctx context.Context, id string) (*api.AdminBookResponse, *models.ApiError) {
+	return s.move(ctx, id, s.books.Unarchive, "only an archived book can be published again")
+}
+
+// move archives or restores a book with change, then returns it as it now stands.
+func (s *bookAdminService) move(ctx context.Context, id string, change func(context.Context, string) error, conflict string) (*api.AdminBookResponse, *models.ApiError) {
+	if !uuidRe.MatchString(id) {
+		return nil, badRequest("invalid book id")
+	}
+	id = strings.ToLower(id)
+	switch err := change(ctx, id); {
+	case errors.Is(err, repositories.ErrNotFound):
+		return nil, notFound("book")
+	case errors.Is(err, repositories.ErrConflict):
+		return nil, &models.ApiError{Code: http.StatusConflict, Error: errors.New(conflict)}
+	case err != nil:
+		return nil, internalError("archive book", err)
+	}
+	return s.Get(ctx, id)
 }
 
 func (s *bookAdminService) File(ctx context.Context, id string, forStudent bool) (*db.BookFile, *models.ApiError) {

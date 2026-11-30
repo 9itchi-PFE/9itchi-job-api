@@ -74,6 +74,8 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		adminGroup.DELETE("/books/:id", handlers.DeleteBook(services.BookAdmin))
 		adminGroup.POST("/books/:id/retry", handlers.RetryBook(services.BookAdmin))
 		adminGroup.POST("/books/:id/publish", handlers.PublishBook(services.BookAdmin))
+		adminGroup.POST("/books/:id/archive", handlers.ArchiveBook(services.BookAdmin))
+		adminGroup.POST("/books/:id/unarchive", handlers.UnarchiveBook(services.BookAdmin))
 		adminGroup.GET("/books/:id/pdf", handlers.BookPDF(services.BookAdmin, false))
 		adminGroup.POST("/books/auto-publish", handlers.StartAutoPublish(services.AutoPublish))
 		adminGroup.GET("/books/auto-publish", handlers.AutoPublishProgress(services.AutoPublish))

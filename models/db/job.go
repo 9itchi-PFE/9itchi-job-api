@@ -80,6 +80,8 @@ const (
 	ReviewPending   = "pending"
 	ReviewPublished = "published"
 	ReviewHidden    = "hidden"
+	// ReviewArchived is a topic of an archived book: published again when the book is restored.
+	ReviewArchived = "archived"
 	// ReviewAny lists offers in every state (admin).
 	ReviewAny = "any"
 

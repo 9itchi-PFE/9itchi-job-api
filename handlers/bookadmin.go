@@ -138,6 +138,30 @@ func DeleteBook(svc services.BookAdminService) gin.HandlerFunc {
 	}
 }
 
+// ArchiveBook: POST /admin/books/:id/archive (admin): the book and its published topics leave the students' view.
+func ArchiveBook(svc services.BookAdminService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		b, apiErr := svc.Archive(c.Request.Context(), c.Param("id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, b)
+	}
+}
+
+// UnarchiveBook: POST /admin/books/:id/unarchive (admin): an archived book is published again.
+func UnarchiveBook(svc services.BookAdminService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		b, apiErr := svc.Unarchive(c.Request.Context(), c.Param("id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, b)
+	}
+}
+
 // BookPDF: GET /admin/books/:id/pdf (admin, any book) and GET /books/:id/pdf (user, published books): the PDF kept
 // by 9itchi. It is shown in the browser, never run: the type is fixed and sniffing is off.
 func BookPDF(svc services.BookAdminService, forStudent bool) gin.HandlerFunc {

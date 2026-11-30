@@ -23,7 +23,8 @@ type JobRepository interface {
 	// Unsave forgets a saved offer (idempotent).
 	Unsave(ctx context.Context, userID, jobID string) error
 	IsSaved(ctx context.Context, userID, jobID string) (bool, error)
-	// SetReview publishes or hides an offer (or puts it back to pending); false when the offer does not exist.
+	// SetReview publishes or hides an offer (or puts it back to pending); false when the offer does not exist or is a
+	// topic of an archived book (restore the book instead).
 	SetReview(ctx context.Context, id, status, by string) (bool, error)
 	// Edit replaces the editable fields of an offer (admin « Modifier »).
 	Edit(ctx context.Context, j *db.Job) error
@@ -402,7 +403,7 @@ func (r *jobRepository) SetReview(ctx context.Context, id, status, by string) (b
 	tag, err := r.store.Conn(ctx).Exec(ctx, `
 UPDATE jobs SET review_status = $2, reviewed_at = now(), reviewed_by = $3, updated_at = now(),
   review_note = CASE WHEN $2 = 'published' THEN NULL ELSE review_note END
-WHERE id = $1`,
+WHERE id = $1 AND review_status <> 'archived'`,
 		id, status, reviewer)
 	if err != nil {
 		return false, MapError(err)
