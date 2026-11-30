@@ -25,6 +25,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 	// Public: an offer shared by link, for someone with no account.
 	r.GET("/public/jobs", handlers.PublicIndex(services.Job))
 	r.GET("/public/jobs/:id", handlers.PublicJob(services.Job))
+	r.GET("/public/jobs/:id/page", handlers.PublicJobPage(services.BookPreview))
 	r.GET("/public/offers", handlers.PublicOffers(services.Job))
 	r.GET("/public/logos", handlers.ListLogos(services.Logo))
 	r.GET("/public/logos/:key", handlers.GetLogo(services.Logo))
