@@ -227,11 +227,18 @@ type ApplyInfoResponse struct {
 	Open bool `json:"open"`
 }
 
-// PublicOffersQuery is GET /public/offers: an optional city or company (slug or name) and the page (from 1).
+// PublicOffersQuery is GET /public/offers: an optional city or company (slug or name), the search and filters of the
+// public list (words, paid, remote or hybrid, from a PFE book, duration, order) and the page (from 1).
 type PublicOffersQuery struct {
 	City    string `form:"city"`
 	Company string `form:"company"`
 	Page    int    `form:"page"`
+	Q       string `form:"q" binding:"max=100"`
+	Paid    bool   `form:"paid"`
+	Remote  bool   `form:"remote"`
+	Book    bool   `form:"book"`
+	Months  string `form:"months" binding:"omitempty,oneof=1-3 4-6 7+"`
+	Sort    string `form:"sort" binding:"omitempty,oneof=recent closing"`
 }
 
 // PublicOffersResponse is a public list page: published offers still open, newest first, with every city and

@@ -177,3 +177,36 @@ func TestPublicOffersPagesData(t *testing.T) {
 	assert.Empty(t, res.Skills)
 	assert.NotNil(t, res.Skills)
 }
+
+func TestPublicOffersFilters(t *testing.T) {
+	book := "b-1"
+	pay, zero, four, eight := 800, 0, 4, 8
+	remote, site := "remote", "on_site"
+	soon, late := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 8, 0, 0, 0, 0, time.UTC)
+	rows := []*db.JobSummary{
+		{ID: "a", Title: "Maintenance prédictive", Company: "SOPAL", Location: "Sfax", BookID: &book, StipendTND: &pay, DurationMonths: &four, ClosesOn: &late},
+		{ID: "b", Title: "Application web", Company: "Atlas Logiciel", Location: "Tunis", Skills: []string{"Go", "React"}, WorkMode: &remote, StipendTND: &zero, ClosesOn: &soon},
+		{ID: "c", Title: "Algorithmes", Company: "Atlas Logiciel", Location: "Tunis", WorkMode: &site, DurationMonths: &eight},
+	}
+	s := publicSvc(rows, nil)
+	ids := func(q api.PublicOffersQuery) []string {
+		res, apiErr := s.PublicOffers(context.Background(), q)
+		require.Nil(t, apiErr)
+		out := []string{}
+		for _, it := range res.Items {
+			out = append(out, it.ID)
+		}
+		assert.Len(t, res.Cities, 2, "facets stay those of the whole board")
+		return out
+	}
+	assert.Equal(t, []string{"a"}, ids(api.PublicOffersQuery{Q: "predictive"}), "accents ignored")
+	assert.Equal(t, []string{"b"}, ids(api.PublicOffersQuery{Q: "go"}), "a skill, from the start of a word: not « algorithmes »")
+	assert.Equal(t, []string{"b", "c"}, ids(api.PublicOffersQuery{Q: "atlas"}))
+	assert.Equal(t, []string{"a"}, ids(api.PublicOffersQuery{Paid: true}), "0 DT is not paid")
+	assert.Equal(t, []string{"b"}, ids(api.PublicOffersQuery{Remote: true}))
+	assert.Equal(t, []string{"a"}, ids(api.PublicOffersQuery{Book: true}))
+	assert.Equal(t, []string{"a"}, ids(api.PublicOffersQuery{Months: "4-6"}))
+	assert.Equal(t, []string{"c"}, ids(api.PublicOffersQuery{Months: "7+"}))
+	assert.Equal(t, []string{"b", "a", "c"}, ids(api.PublicOffersQuery{Sort: "closing"}), "earliest deadline first, none last")
+	assert.Empty(t, ids(api.PublicOffersQuery{City: "sfax", Q: "web"}), "no match on page 1 is an empty list, not a 404")
+}

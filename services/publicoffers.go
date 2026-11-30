@@ -116,6 +116,7 @@ func (s *jobService) PublicOffers(ctx context.Context, q api.PublicOffersQuery) 
 		return nil, badRequest("invalid filter")
 	}
 	city, company := Slug(q.City), Slug(q.Company)
+	filter := newPublicFilter(q)
 	if (q.City != "" && city == "") || (q.Company != "" && company == "") {
 		return nil, badRequest("invalid filter")
 	}
@@ -135,7 +136,7 @@ func (s *jobService) PublicOffers(ctx context.Context, q api.PublicOffersQuery) 
 		if r.BookID != nil {
 			books[*r.BookID] = true
 		}
-		if (city == "" || c == city) && (company == "" || co == company) {
+		if (city == "" || c == city) && (company == "" || co == company) && filter.matches(r) {
 			kept = append(kept, r)
 			keptCompanies.addFrom(name, r.BookID != nil)
 			seen := map[string]bool{}
@@ -147,6 +148,12 @@ func (s *jobService) PublicOffers(ctx context.Context, q api.PublicOffersQuery) 
 				}
 			}
 		}
+	}
+	if q.Sort == "closing" {
+		sort.SliceStable(kept, func(i, j int) bool {
+			a, b := kept[i].ClosesOn, kept[j].ClosesOn
+			return a != nil && (b == nil || a.Before(*b))
+		})
 	}
 	out := &api.PublicOffersResponse{Total: len(kept), Page: q.Page, PageSize: publicOffersPage,
 		Cities: cities.list(), Companies: companies.list(), Countries: countries.list(), Items: []api.PublicOfferItem{},
@@ -181,6 +188,56 @@ func (s *jobService) PublicOffers(ctx context.Context, q api.PublicOffersQuery) 
 			Country: countryNameOf(j.Location), FromBook: r.BookID != nil})
 	}
 	return out, nil
+}
+
+// publicFilter is the search and filters of a public list.
+type publicFilter struct {
+	words                []string
+	paid, remote, book   bool
+	minMonths, maxMonths int
+}
+
+func newPublicFilter(q api.PublicOffersQuery) publicFilter {
+	f := publicFilter{words: strings.Split(Slug(q.Q), "-"), paid: q.Paid, remote: q.Remote, book: q.Book}
+	if f.words[0] == "" {
+		f.words = nil
+	}
+	switch q.Months {
+	case "1-3":
+		f.minMonths, f.maxMonths = 1, 3
+	case "4-6":
+		f.minMonths, f.maxMonths = 4, 6
+	case "7+":
+		f.minMonths, f.maxMonths = 7, 99
+	}
+	return f
+}
+
+// matches says whether an offer passes the filters: every word of the search in its title, company, text or
+// skills (from the start of a word, accents and case ignored), paid, remote or hybrid, from a book, its duration in the range.
+func (f publicFilter) matches(r *db.JobSummary) bool {
+	if f.paid && (r.StipendTND == nil || *r.StipendTND <= 0) {
+		return false
+	}
+	if f.remote && (r.WorkMode == nil || (*r.WorkMode != "remote" && *r.WorkMode != "hybrid")) {
+		return false
+	}
+	if f.book && r.BookID == nil {
+		return false
+	}
+	if f.maxMonths > 0 && (r.DurationMonths == nil || *r.DurationMonths < f.minMonths || *r.DurationMonths > f.maxMonths) {
+		return false
+	}
+	if len(f.words) == 0 {
+		return true
+	}
+	text := "-" + Slug(strings.Join(append([]string{r.Title, r.Company, r.Snippet}, r.Skills...), " ")) + "-"
+	for _, w := range f.words {
+		if !strings.Contains(text, "-"+w) {
+			return false
+		}
+	}
+	return true
 }
 
 // mainBook is the PFE book most of the offers come from, with its open topics and their earliest deadline (nil
