@@ -210,3 +210,18 @@ func TestPublicOffersFilters(t *testing.T) {
 	assert.Equal(t, []string{"b", "a", "c"}, ids(api.PublicOffersQuery{Sort: "closing"}), "earliest deadline first, none last")
 	assert.Empty(t, ids(api.PublicOffersQuery{City: "sfax", Q: "web"}), "no match on page 1 is an empty list, not a 404")
 }
+
+func TestPublicFacetsCarryTheNewestOffer(t *testing.T) {
+	old, recent := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC), time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)
+	rows := []*db.JobSummary{
+		{ID: "a", Company: "Atlas Logiciel", Location: "Sfax", PostedAt: old},
+		{ID: "b", Company: "Atlas Logiciel", Location: "Sfax", PostedAt: recent},
+		{ID: "c", Company: "Société Exemple", Location: "Tunis"},
+	}
+	res, apiErr := publicSvc(rows, nil).PublicOffers(context.Background(), api.PublicOffersQuery{})
+	require.Nil(t, apiErr)
+	require.NotNil(t, res.Cities[0].Latest)
+	assert.Equal(t, recent, *res.Cities[0].Latest)
+	assert.Equal(t, recent, *res.Companies[0].Latest)
+	assert.Nil(t, res.Companies[1].Latest, "no publication date known")
+}

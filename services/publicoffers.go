@@ -49,10 +49,11 @@ type facet struct {
 	count    map[string]int
 	books    map[string]int
 	spelling map[string]map[string]int
+	latest   map[string]time.Time
 }
 
 func newFacet() *facet {
-	return &facet{count: map[string]int{}, books: map[string]int{}, spelling: map[string]map[string]int{}}
+	return &facet{count: map[string]int{}, books: map[string]int{}, spelling: map[string]map[string]int{}, latest: map[string]time.Time{}}
 }
 
 func (f *facet) add(name string) string { return f.addFrom(name, false) }
@@ -74,6 +75,21 @@ func (f *facet) addFrom(name string, fromBook bool) string {
 	return slug
 }
 
+// touch keeps the newest publication of the offers under slug.
+func (f *facet) touch(slug string, at time.Time) {
+	if slug != "" && at.After(f.latest[slug]) {
+		f.latest[slug] = at
+	}
+}
+
+// latestOf is the newest publication under slug, or nil when none is known.
+func (f *facet) latestOf(slug string) *time.Time {
+	if t, ok := f.latest[slug]; ok {
+		return &t
+	}
+	return nil
+}
+
 func (f *facet) name(slug string) string {
 	best, n := "", 0
 	for s, c := range f.spelling[slug] {
@@ -88,7 +104,7 @@ func (f *facet) name(slug string) string {
 func (f *facet) list() []api.PublicFacet {
 	out := make([]api.PublicFacet, 0, len(f.count))
 	for slug, c := range f.count {
-		out = append(out, api.PublicFacet{Slug: slug, Name: f.name(slug), Count: c, Books: f.books[slug]})
+		out = append(out, api.PublicFacet{Slug: slug, Name: f.name(slug), Count: c, Books: f.books[slug], Latest: f.latestOf(slug)})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Count != out[j].Count {
@@ -132,6 +148,8 @@ func (s *jobService) PublicOffers(ctx context.Context, q api.PublicOffersQuery) 
 		name := strings.Join(strings.Fields(r.Company), " ")
 		c := cities.add(cityOf(r.Location))
 		co := companies.addFrom(name, r.BookID != nil)
+		cities.touch(c, r.PostedAt)
+		companies.touch(co, r.PostedAt)
 		countries.add(countryNameOf(r.Location))
 		if r.BookID != nil {
 			books[*r.BookID] = true
