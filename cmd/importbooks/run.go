@@ -86,7 +86,7 @@ func importAll(dir string, rows []planRow, c bookAPI, opt runOptions, out io.Wri
 		}
 		prefix := fmt.Sprintf("[%d/%d] %s", i+1, len(rows), row.File)
 		res := resultRow{File: row.File, Company: row.Company}
-		if b, why, ok := site.find(row, fileSize(filepath.Join(dir, row.File))); ok && !(why == sameCompany && opt.SameCompany) {
+		if b, why, ok := site.find(row, fileSize(filepath.Join(dir, row.File))); ok && (why != sameCompany || !opt.SameCompany) {
 			res.BookID, res.Status, res.Company = b.ID, b.Status, b.Company
 			res.Topics = topicCount(&b)
 			if why == sameCompany {
