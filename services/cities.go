@@ -55,7 +55,7 @@ var abroadWords = []string{"france", "europe", "usa", "us-only", "united-states"
 	"brazil", "latam", "latin-america", "americas", "asia", "apac", "emea", "malaysia", "singapore", "hong-kong",
 	"maroc", "morocco", "algerie", "algeria", "qatar", "dubai", "emirates", "saudi", "paris", "lyon", "toulouse",
 	"bordeaux", "marseille", "lille", "nantes", "nice", "grenoble", "idf", "ile-de-france", "normandie", "berlin",
-	"london", "toronto", "montreal", "utrecht"}
+	"london", "toronto", "montreal", "utrecht", "merignac", "limoges"}
 
 // localityKeys are the keys of localities and governorates, longest first.
 var localityKeys = func() []string {
@@ -114,4 +114,48 @@ func cityOf(location string) string {
 		}
 	}
 	return ""
+}
+
+// countryNames name the country of a place abroad, the way students read it.
+var countryNames = map[string]string{
+	"france": "France", "paris": "France", "lyon": "France", "toulouse": "France", "bordeaux": "France",
+	"marseille": "France", "lille": "France", "nantes": "France", "nice": "France", "grenoble": "France",
+	"idf": "France", "ile-de-france": "France", "normandie": "France", "merignac": "France", "limoges": "France",
+	"usa": "États-Unis", "us-only": "États-Unis", "united-states": "États-Unis", "canada": "Canada",
+	"toronto": "Canada", "montreal": "Canada", "uk": "Royaume-Uni", "united-kingdom": "Royaume-Uni",
+	"london": "Royaume-Uni", "germany": "Allemagne", "allemagne": "Allemagne", "berlin": "Allemagne",
+	"spain": "Espagne", "espagne": "Espagne", "portugal": "Portugal", "italy": "Italie", "italie": "Italie",
+	"ireland": "Irlande", "netherlands": "Pays-Bas", "pays-bas": "Pays-Bas", "utrecht": "Pays-Bas",
+	"belgique": "Belgique", "belgium": "Belgique", "suisse": "Suisse", "switzerland": "Suisse", "zurich": "Suisse",
+	"sweden": "Suède", "poland": "Pologne", "finland": "Finlande", "israel": "Israël", "india": "Inde",
+	"brazil": "Brésil", "malaysia": "Malaisie", "singapore": "Singapour", "hong-kong": "Hong Kong",
+	"maroc": "Maroc", "morocco": "Maroc", "algerie": "Algérie", "algeria": "Algérie", "qatar": "Qatar",
+	"dubai": "Émirats arabes unis", "emirates": "Émirats arabes unis", "saudi": "Arabie saoudite",
+}
+
+// countryTunisia is the country of an offer in Tunisia.
+const countryTunisia = "Tunisie"
+
+// countryNameOf is the country an offer's location names: « Tunisie » for a Tunisian place (or the word Tunisia), else
+// the country of the first place abroad it knows, else "" (remote work, a region such as Europe, nothing known).
+func countryNameOf(location string) string {
+	switch cityOf(location) {
+	case "", cityAbroad:
+	case cityRemote:
+		return ""
+	default:
+		return countryTunisia
+	}
+	s := Slug(location)
+	if hasWord(s, "tunisie") || hasWord(s, "tunisia") {
+		return countryTunisia
+	}
+	best, at := "", -1
+	for w, c := range countryNames {
+		i := strings.Index("-"+s+"-", "-"+w+"-")
+		if i >= 0 && (at < 0 || i < at || (i == at && c < best)) {
+			best, at = c, i
+		}
+	}
+	return best
 }
