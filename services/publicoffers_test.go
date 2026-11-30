@@ -29,12 +29,27 @@ func TestSlug(t *testing.T) {
 }
 
 func TestCityOf(t *testing.T) {
-	for in, want := range map[string]string{"Sfax, Tunisie": "Sfax", "  La  Marsa ": "La Marsa", "Tunisie": "", "Télétravail": "", "": ""} {
+	for in, want := range map[string]string{
+		"Sfax, Tunisie": "Sfax", "SFAX": "Sfax", "  La  Marsa ": "Tunis", "Tunisie": "", "": "",
+		"Grand Tunis": "Tunis", "lac 1 ,Tunis": "Tunis", "Lac 2": "Tunis", "Tunis, Tunis, Tunisia": "Tunis",
+		"Jardins de l'Aouina, Tunis": "Tunis", "Tunis and Sfax": "Tunis", "Sousse, Sidi Bouzid": "Sousse",
+		"Hammam Sousse": "Sousse", "Enfidha": "Sousse", "Sahloul, Sousse, Tunisie": "Sousse",
+		"Z.I. Menzel Jemil — 7080 Bizerte — Tunisie": "Bizerte", "Soliman, Dhari, Grombalia": "Nabeul",
+		"Menzel Temime, Nabeul, Tunisie": "Nabeul", "Knowledge Place, Monastir, Tunisia": "Monastir",
+		"El Ghazela": "Ariana", "Sidi Rzig, Mégrine": "Ben Arous", "Zarzis Smart Centre": "Médenine",
+		"La Chebba": "Mahdia", "Gabès": "Gabès", "Le Kef": "Le Kef", "Testour": "Béja",
+		"Télétravail": "Télétravail", "Anywhere in the World": "Télétravail", "Remote - Europe Timezone": "Télétravail",
+		"Poste à distance": "Télétravail", "Homeoffice": "Télétravail",
+		"US Only": "À l'étranger", "Canada Only": "À l'étranger", "United States": "À l'étranger", "Europe": "À l'étranger",
+		"Latin America Only": "À l'étranger", "Paris": "À l'étranger", "Lyon (69)": "À l'étranger",
+		"Germany,  Ireland,  Spain": "À l'étranger",
+		"1":                         "", "ELC 14": "", "Multi-sites": "", "CAFPI Tunisie": "",
+	} {
 		assert.Equal(t, want, cityOf(in), in)
 	}
 }
 
-// publicRows is a board of 25 open offers: 22 in Sfax at Atlas Logiciel, 2 in Tunis at Société Exemple, 1 remote.
+// publicRows is a board of 25 open offers: 22 in Sfax at Atlas Logiciel, 2 in Tunis at Société Exemple, 1 remote (« Télétravail »).
 func publicRows() []*db.JobSummary {
 	rows := []*db.JobSummary{}
 	for i := 0; i < 22; i++ {
@@ -62,7 +77,8 @@ func TestPublicOffers(t *testing.T) {
 	assert.Len(t, res.Items, publicOffersPage)
 	assert.Equal(t, api.PublicFacet{Slug: "sfax", Name: "Sfax", Count: 22}, res.Cities[0])
 	assert.Equal(t, api.PublicFacet{Slug: "tunis", Name: "Tunis", Count: 2}, res.Cities[1], "two spellings, one city")
-	assert.Len(t, res.Cities, 2, "remote names no city")
+	require.Len(t, res.Cities, 3)
+	assert.Equal(t, api.PublicFacet{Slug: "teletravail", Name: "Télétravail", Count: 1}, res.Cities[2], "remote offers have their own entry")
 	assert.Equal(t, api.PublicFacet{Slug: "atlas-logiciel", Name: "Atlas Logiciel", Count: 23}, res.Companies[0])
 	assert.Nil(t, res.City)
 	assert.NotNil(t, res.Items[0].Skills)
@@ -75,7 +91,7 @@ func TestPublicOffers(t *testing.T) {
 	require.Nil(t, apiErr)
 	assert.Equal(t, 2, res.Total)
 	assert.Equal(t, "tunis", res.City.Slug)
-	assert.Len(t, res.Cities, 2, "the facets cover the whole board")
+	assert.Len(t, res.Cities, 3, "the facets cover the whole board")
 
 	res, apiErr = s.PublicOffers(context.Background(), api.PublicOffersQuery{Company: "Société Exemple"})
 	require.Nil(t, apiErr)

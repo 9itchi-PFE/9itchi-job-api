@@ -38,21 +38,6 @@ func Slug(name string) string {
 	return b.String()
 }
 
-// notCities are location words that name no city: the country, or remote work.
-var notCities = map[string]bool{"tunisie": true, "tunisia": true, "tn": true, "remote": true, "teletravail": true, "a-distance": true,
-	"hybride": true, "hybrid": true, "full-remote": true}
-
-// cityOf is the city of an offer's location: its first part before a comma (« Sfax, Tunisie » -> Sfax), or "" when
-// the location names no city.
-func cityOf(location string) string {
-	first, _, _ := strings.Cut(location, ",")
-	first = strings.Join(strings.Fields(first), " ")
-	if notCities[Slug(first)] {
-		return ""
-	}
-	return first
-}
-
 // facet counts offers per slug, keeping the spelling seen most often as the name shown.
 type facet struct {
 	count    map[string]int
@@ -151,7 +136,7 @@ func (s *jobService) PublicOffers(ctx context.Context, q api.PublicOffersQuery) 
 		j := mapping.ToJobSummaryResponse(r)
 		out.Items = append(out.Items, api.PublicOfferItem{ID: j.ID, Title: j.Title, Company: j.Company, Location: j.Location,
 			Snippet: j.Snippet, PostedAt: j.PostedAt, StipendTND: j.StipendTND, DurationMonths: j.DurationMonths,
-			WorkMode: j.WorkMode, ClosesOn: j.ClosesOn, Skills: j.Skills, EasyApply: j.EasyApply})
+			WorkMode: j.WorkMode, ClosesOn: j.ClosesOn, Skills: j.Skills, EasyApply: j.EasyApply, City: cityOf(j.Location)})
 	}
 	return out, nil
 }
