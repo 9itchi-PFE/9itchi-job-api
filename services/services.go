@@ -75,7 +75,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	} else {
 		utils.Logger.Logger.Warnw("mutool not found: logos are not read from book covers")
 	}
-	logoFinder := NewLogoFinderService(repos.LogoAuto, repos.Book, logos.New(publicReader.Fetch), cover, aiClient)
+	logoFinder := NewLogoFinderService(repos.LogoAuto, repos.Book, logos.New(publicReader.Fetch), cover, aiClient, config.FrontendURL)
 	bookAdmin := NewBookAdminService(repos.Book, repos.Job, aiClient, config.FrontendURL, logoFinder, repos.Auto, aiClient)
 	// One publisher for the whole service.
 	events := core.NewPublisher(config.RabbitMQURL)

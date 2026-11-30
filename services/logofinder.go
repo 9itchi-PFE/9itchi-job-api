@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image/png"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -100,15 +101,17 @@ type logoFinderService struct {
 	// cover is nil when mutool is not installed: the book cover source is off.
 	cover CoverRenderer
 	ai    LogoAI
-	now   func() time.Time
+	// site is the registrable domain the app is served from: the links of book topics point there, never the company.
+	site string
+	now  func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
 	// filling is true while a batch runs in this instance; claimed rows keep other instances apart.
 	filling atomic.Bool
 }
 
-func NewLogoFinderService(repo repositories.LogoAutoRepository, books LogoBooks, search LogoSearch, cover CoverRenderer, aiClient LogoAI) LogoFinderService {
-	return &logoFinderService{repo: repo, books: books, search: search, cover: cover, ai: aiClient, now: time.Now,
+func NewLogoFinderService(repo repositories.LogoAutoRepository, books LogoBooks, search LogoSearch, cover CoverRenderer, aiClient LogoAI, siteURL string) LogoFinderService {
+	return &logoFinderService{repo: repo, books: books, search: search, cover: cover, ai: aiClient, site: siteDomain(siteURL), now: time.Now,
 		background: func(fn func(ctx context.Context)) { go fn(context.Background()) }}
 }
 
@@ -277,7 +280,7 @@ func (s *logoFinderService) search1(ctx context.Context, key, company, bookID st
 	var domains []domainHint
 	add := func(d string, trusted bool) {
 		d = logos.Registrable(strings.ToLower(d))
-		if !logos.ValidDomain(d) {
+		if !logos.ValidDomain(d) || d == s.site {
 			return
 		}
 		for _, h := range domains {
@@ -288,7 +291,7 @@ func (s *logoFinderService) search1(ctx context.Context, key, company, bookID st
 		domains = append(domains, domainHint{d, trusted})
 	}
 	add(logos.CompanyDomain(text, company), true)
-	add(companyDomain(nil, hints.Links), true)
+	add(companyDomain(nil, s.offSite(hints.Links)), true)
 	add(companyDomain(hints.Emails, nil), true)
 	for _, h := range domains {
 		if c, ok := s.search.Find(ctx, h.domain, s.checker(ctx, company, h, &last)); ok {
@@ -381,4 +384,31 @@ func queueLogos(ctx context.Context, q LogoQueue, companies ...string) {
 	if q != nil && len(companies) > 0 {
 		q.Enqueue(ctx, companies)
 	}
+}
+
+// siteDomain is the registrable domain of the app's own address, or "" when it has none (localhost).
+func siteDomain(siteURL string) string {
+	u, err := url.Parse(strings.TrimSpace(siteURL))
+	if err != nil {
+		return ""
+	}
+	d := logos.Registrable(strings.ToLower(u.Hostname()))
+	if !logos.ValidDomain(d) {
+		return ""
+	}
+	return d
+}
+
+// offSite drops the links to the app itself (a book topic's page), so the company's own link is the one read.
+func (s *logoFinderService) offSite(links []string) []string {
+	if s.site == "" {
+		return links
+	}
+	var out []string
+	for _, l := range links {
+		if u, err := url.Parse(strings.TrimSpace(l)); err != nil || logos.Registrable(strings.ToLower(u.Hostname())) != s.site {
+			out = append(out, l)
+		}
+	}
+	return out
 }

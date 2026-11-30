@@ -458,3 +458,23 @@ func TestHugeCoverIsRefused(t *testing.T) {
 	svc := newTestLogoFinder(newFakeLogoAuto(), &fakeLogoBooks{}, &fakeLogoSearch{}, &fakeCover{page: pngOf(t, 2100, 2000)}, a)
 	assert.Nil(t, svc.coverLogo(context.Background(), "Acme", []byte("%PDF")))
 }
+
+func TestOwnSiteIsNeverTheCompany(t *testing.T) {
+	repo := newFakeLogoAuto()
+	// A book topic's link is its page on the app; the offer link names the company.
+	repo.hints.Links = []string{"https://9itchi-pfe.com/offres/1", "https://www.acme.tn/jobs"}
+	search := &fakeLogoSearch{images: map[string][]logos.Candidate{"9itchi-pfe.com": {site(t, 128)}, "acme.tn": {site(t, 128)}}}
+	svc := newTestLogoFinder(repo, &fakeLogoBooks{}, search, nil, &fakeLogoAI{})
+	svc.site = siteDomain("https://9itchi-pfe.com")
+
+	_, apiErr := svc.Find(context.Background(), "Acme")
+	require.Nil(t, apiErr)
+	assert.NotContains(t, search.domains, "9itchi-pfe.com")
+	assert.Contains(t, search.domains, "acme.tn")
+}
+
+func TestSiteDomain(t *testing.T) {
+	assert.Equal(t, "9itchi-pfe.com", siteDomain("https://www.9itchi-pfe.com/"))
+	assert.Equal(t, "", siteDomain("http://localhost:3000"))
+	assert.Equal(t, "", siteDomain(""))
+}
