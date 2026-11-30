@@ -21,6 +21,8 @@ const (
 	bom         = "\xef\xbb\xbf"
 	planFile    = "import-plan.csv"
 	resultsFile = "import-results.csv"
+	// skipFile lists, one file name per line, the PDFs already on the site: plan marks them « non ».
+	skipFile = "deja-sur-le-site.txt"
 	// logoDir holds the logos found by plan; overrideDir holds logos the admin drops in by hand (same name as the PDF).
 	logoDir     = "logos-detectes"
 	overrideDir = "logos"
@@ -71,10 +73,20 @@ func runPlan(dir string, web bool, out io.Writer) error {
 	if err := os.MkdirAll(filepath.Join(dir, logoDir), 0o755); err != nil {
 		return err
 	}
+	skip, err := readSkipList(filepath.Join(dir, skipFile))
+	if err != nil {
+		return err
+	}
 	finder := newLogoFinder(web)
 	rows := make([]planRow, 0, len(files))
 	for i, f := range files {
-		row := planFile1(dir, f, finder)
+		var row planRow
+		if skip[strings.ToLower(f)] {
+			// Already on the site: not read again, no logo searched.
+			row = planRow{File: f, Company: companyFromFile(f), Note: "déjà sur le site"}
+		} else {
+			row = planFile1(dir, f, finder)
+		}
 		rows = append(rows, row)
 		logo := "pas de logo"
 		if row.Logo != "" {
@@ -268,4 +280,27 @@ func isYes(s string) bool {
 		return true
 	}
 	return false
+}
+
+// readSkipList reads skipFile: one PDF file name per line, « # » starts a comment. A missing file is an empty list.
+func readSkipList(path string) (map[string]bool, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return map[string]bool{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimPrefix(string(data), bom), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if !strings.EqualFold(filepath.Ext(line), ".pdf") {
+			line += ".pdf"
+		}
+		out[strings.ToLower(line)] = true
+	}
+	return out, nil
 }

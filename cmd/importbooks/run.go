@@ -21,8 +21,10 @@ import (
 type runOptions struct {
 	JobURL, AccountURL string
 	ReplaceLogos       bool
-	Wait               time.Duration
-	Limit              int
+	// SameCompany imports a PDF even when the site already has a book of that company (another year, say).
+	SameCompany bool
+	Wait        time.Duration
+	Limit       int
 }
 
 // bookAPI is what a run needs from the site; tests give a fake.
@@ -67,12 +69,7 @@ func importAll(dir string, rows []planRow, c bookAPI, opt runOptions, out io.Wri
 	if err != nil {
 		return nil, fmt.Errorf("liste des books du site : %w", err)
 	}
-	byFile := map[string]api.AdminBookResponse{}
-	for _, b := range existing {
-		if b.FileName != nil {
-			byFile[strings.ToLower(*b.FileName)] = b
-		}
-	}
+	site := indexBooks(existing)
 	logos, err := c.listLogos()
 	if err != nil {
 		fmt.Fprintf(out, "attention : liste des logos illisible (%v), les logos seront envoyés quand même\n", err)
@@ -89,11 +86,18 @@ func importAll(dir string, rows []planRow, c bookAPI, opt runOptions, out io.Wri
 		}
 		prefix := fmt.Sprintf("[%d/%d] %s", i+1, len(rows), row.File)
 		res := resultRow{File: row.File, Company: row.Company}
-		if b, ok := byFile[strings.ToLower(row.File)]; ok {
-			res.BookID, res.Status, res.Company, res.Message = b.ID, b.Status, b.Company, "déjà sur le site"
+		if b, why, ok := site.find(row, fileSize(filepath.Join(dir, row.File))); ok && !(why == sameCompany && opt.SameCompany) {
+			res.BookID, res.Status, res.Company = b.ID, b.Status, b.Company
 			res.Topics = topicCount(&b)
-			res.Logo = sendLogo(dir, row, b.Company, c, logos, opt.ReplaceLogos)
-			fmt.Fprintf(out, "%s : déjà importé (%s) · logo %s\n", prefix, b.Status, res.Logo)
+			if why == sameCompany {
+				res.Logo = "non envoyé"
+				res.Message = "non importé : " + why + " déjà sur le site (" + describeBook(b) + "), relancez avec -same-company si c'est un autre book"
+				fmt.Fprintf(out, "%s : non importé, %s déjà sur le site (%s)\n", prefix, why, describeBook(b))
+			} else {
+				res.Message = "déjà sur le site : " + why
+				res.Logo = sendLogo(dir, row, b.Company, c, logos, opt.ReplaceLogos)
+				fmt.Fprintf(out, "%s : déjà importé, %s (%s) · logo %s\n", prefix, why, b.Status, res.Logo)
+			}
 			results = append(results, res)
 			continue
 		}
@@ -117,6 +121,7 @@ func importAll(dir string, rows []planRow, c bookAPI, opt runOptions, out io.Wri
 		}
 		fmt.Fprintf(out, "%s : envoyé, lecture des sujets…", prefix)
 		b = waitRead(c, b, opt.Wait, sleep)
+		site.add(*b)
 		res.BookID, res.Status, res.Company, res.Topics = b.ID, b.Status, b.Company, topicCount(b)
 		if b.ImportError != "" {
 			res.Message = b.ImportError
@@ -163,6 +168,15 @@ func sendLogo(dir string, row planRow, company string, c bookAPI, have map[strin
 	}
 	have[key] = true
 	return "envoyé"
+}
+
+// fileSize is the size of a file in bytes, 0 when it cannot be read.
+func fileSize(path string) int {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return int(st.Size())
 }
 
 func topicCount(b *api.AdminBookResponse) string {

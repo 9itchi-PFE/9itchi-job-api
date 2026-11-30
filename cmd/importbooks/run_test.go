@@ -94,7 +94,7 @@ func TestImportAll(t *testing.T) {
 	assert.Equal(t, "envoyé", res[0].Logo)
 	assert.Equal(t, "Beta Systems", res[1].Company)
 	assert.Equal(t, "aucun", res[1].Logo)
-	assert.Equal(t, "déjà sur le site", res[2].Message)
+	assert.Equal(t, "déjà sur le site : même nom de fichier", res[2].Message)
 	assert.Equal(t, "déjà présent", res[2].Logo)
 	assert.Equal(t, 2, polls)
 }
