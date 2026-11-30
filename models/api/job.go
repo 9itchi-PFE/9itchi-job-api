@@ -301,4 +301,6 @@ type PublicFacet struct {
 	Count int    `json:"count"`
 	// Books is how many of those offers are topics of a PFE book (companies only; 0 is left out).
 	Books int `json:"books,omitempty"`
+	// Latest is when the newest of those offers was published (cities and companies; a sitemap's lastmod).
+	Latest *time.Time `json:"latest,omitempty"`
 }
