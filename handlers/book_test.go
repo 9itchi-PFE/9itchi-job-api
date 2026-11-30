@@ -81,6 +81,7 @@ type mockBookAdmin struct {
 	edit                         api.EditBookRequest
 	publish                      api.PublishBookRequest
 	forStudent                   bool
+	listQuery                    api.AdminBookListQuery
 }
 
 func (m *mockBookAdmin) one(id string) (*api.AdminBookResponse, *models.ApiError) {
@@ -95,7 +96,8 @@ func (m *mockBookAdmin) RetryAuto(context.Context, string, func()) *models.ApiEr
 func (m *mockBookAdmin) Health(context.Context) (*api.BooksHealthResponse, *models.ApiError) {
 	return &api.BooksHealthResponse{FailedLast24h: 1}, nil
 }
-func (m *mockBookAdmin) List(context.Context) (*api.AdminBookListResponse, *models.ApiError) {
+func (m *mockBookAdmin) List(_ context.Context, q api.AdminBookListQuery) (*api.AdminBookListResponse, *models.ApiError) {
+	m.listQuery = q
 	return &api.AdminBookListResponse{Items: []api.AdminBookResponse{{Status: "importing"}}}, nil
 }
 func (m *mockBookAdmin) Get(_ context.Context, id string) (*api.AdminBookResponse, *models.ApiError) {
@@ -173,6 +175,12 @@ func TestBookAdminHandlers(t *testing.T) {
 	w = do(ListAdminBooks(m), http.MethodGet, "/admin/books", "/admin/books", "")
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"status":"importing"`)
+	w = do(ListAdminBooks(m), http.MethodGet, "/admin/books?status=failed&page=2&page_size=10", "/admin/books", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, api.AdminBookListQuery{Status: "failed", Page: 2, PageSize: 10}, m.listQuery)
+	for _, qs := range []string{"status=lost", "page=-1", "page=x", "page=1&page_size=101"} {
+		assert.Equal(t, http.StatusBadRequest, do(ListAdminBooks(m), http.MethodGet, "/admin/books?"+qs, "/admin/books", "").Code, qs)
+	}
 	w = do(GetAdminBook(m), http.MethodGet, "/admin/books/b", "/admin/books/:id", "")
 	assert.Equal(t, http.StatusOK, w.Code)
 	w = do(GetAdminBook(m), http.MethodGet, "/admin/books/missing", "/admin/books/:id", "")

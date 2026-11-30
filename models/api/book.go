@@ -114,6 +114,19 @@ type AdminBookResponse struct {
 // AdminBookListResponse wraps GET /admin/books, newest first.
 type AdminBookListResponse struct {
 	Items []AdminBookResponse `json:"items"`
+	// Total is how many books match the status asked; Counts how many books each status has, all of them.
+	Total    int            `json:"total"`
+	Page     int            `json:"page"`
+	PageSize int            `json:"page_size"`
+	Counts   map[string]int `json:"counts"`
+}
+
+// AdminBookListQuery is the query string of GET /admin/books. Without page, every book comes back on one page
+// (importbooks reads them all); with it, page_size books (20 by default).
+type AdminBookListQuery struct {
+	Status   string `form:"status" binding:"omitempty,oneof=importing draft failed published archived"`
+	Page     int    `form:"page" binding:"omitempty,min=1"`
+	PageSize int    `form:"page_size" binding:"omitempty,min=1,max=100"`
 }
 
 // EditBookRequest is the body of PATCH /admin/books/:id: the book, and what to apply to its unpublished topics.

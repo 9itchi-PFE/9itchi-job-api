@@ -21,8 +21,11 @@ type BookRepository interface {
 	// Existing returns which of ids are books.
 	Existing(ctx context.Context, ids []string) (map[string]bool, error)
 
-	// AdminList returns every book, newest first, with its file's name and how its topics stand. Never the PDF.
-	AdminList(ctx context.Context, limit int) ([]*db.AdminBook, error)
+	// AdminList returns one page of the books in status (every status when ""), newest first, with its file's name
+	// and how its topics stand, plus how many books match. Never the PDF.
+	AdminList(ctx context.Context, status string, limit, offset int) ([]*db.AdminBook, int, error)
+	// AdminCounts counts the books in each status.
+	AdminCounts(ctx context.Context) (map[string]int, error)
 	// AdminGet is one row of AdminList (ErrNotFound if unknown).
 	AdminGet(ctx context.Context, id string) (*db.AdminBook, error)
 	// Topics returns the topics of a book in every review state, in the book's order.
@@ -182,15 +185,40 @@ func adminBooks(tail string) string {
 FROM pfe_books b LEFT JOIN pfe_book_files f ON f.book_id = b.id` + tail
 }
 
-func (r *bookRepository) AdminList(ctx context.Context, limit int) ([]*db.AdminBook, error) {
+func (r *bookRepository) AdminList(ctx context.Context, status string, limit, offset int) ([]*db.AdminBook, int, error) {
 	ctx, cancel := QueryTimeout(ctx)
 	defer cancel()
-	rows, err := r.store.Conn(ctx).Query(ctx, adminBooks(` ORDER BY b.created_at DESC, b.id LIMIT $1`), limit)
+	var total int
+	if err := r.store.Conn(ctx).QueryRow(ctx, `SELECT count(*) FROM pfe_books WHERE $1 = '' OR status = $1`, status).Scan(&total); err != nil {
+		return nil, 0, MapError(err)
+	}
+	rows, err := r.store.Conn(ctx).Query(ctx, adminBooks(` WHERE $1 = '' OR b.status = $1 ORDER BY b.created_at DESC, b.id LIMIT $2 OFFSET $3`),
+		status, limit, offset)
+	if err != nil {
+		return nil, 0, MapError(err)
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToAddrOfStructByName[db.AdminBook])
+	return items, total, MapError(err)
+}
+
+func (r *bookRepository) AdminCounts(ctx context.Context) (map[string]int, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	rows, err := r.store.Conn(ctx).Query(ctx, `SELECT status, count(*)::int FROM pfe_books GROUP BY status`)
 	if err != nil {
 		return nil, MapError(err)
 	}
-	items, err := pgx.CollectRows(rows, pgx.RowToAddrOfStructByName[db.AdminBook])
-	return items, MapError(err)
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var s string
+		var n int
+		if err := rows.Scan(&s, &n); err != nil {
+			return nil, MapError(err)
+		}
+		out[s] = n
+	}
+	return out, MapError(rows.Err())
 }
 
 func (r *bookRepository) AdminGet(ctx context.Context, id string) (*db.AdminBook, error) {

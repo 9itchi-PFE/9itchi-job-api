@@ -208,9 +208,24 @@ func TestImportedBook(t *testing.T) {
 	_, err = books.CreateImported(ctx, &db.Book{Company: "X", Title: "T", Year: 2027, PublishedOn: today, Status: db.BookImporting},
 		&db.BookFile{Filename: "", Size: 1, Data: []byte("x")})
 	require.Error(t, err)
-	all, err := books.AdminList(ctx, 10)
+	all, n, err := books.AdminList(ctx, "", 10, 0)
 	require.NoError(t, err)
 	require.Len(t, all, 2, "the book of the refused file is not kept")
+	assert.Equal(t, 2, n)
+	// A page of one status, and the count of every status.
+	one, n, err := books.AdminList(ctx, db.BookImporting, 10, 0)
+	require.NoError(t, err)
+	require.Len(t, one, 1)
+	assert.Equal(t, b.ID, one[0].ID)
+	assert.Equal(t, 1, n)
+	second, n, err := books.AdminList(ctx, "", 1, 1)
+	require.NoError(t, err)
+	require.Len(t, second, 1)
+	assert.Equal(t, shown.ID, second[0].ID, "newest first: the second page holds the older book")
+	assert.Equal(t, 2, n, "the total counts every page")
+	counts, err := books.AdminCounts(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{db.BookPublished: 1, db.BookImporting: 1}, counts)
 
 	// Students do not see it; the team does.
 	list, total, err := books.List(ctx, today, 10, 0)
