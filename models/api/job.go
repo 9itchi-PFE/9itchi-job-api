@@ -121,7 +121,10 @@ type PublicJobResponse struct {
 	// BookCompany and BookTitle name the PFE book the offer comes from ("" when none).
 	BookCompany string `json:"book_company"`
 	BookTitle   string `json:"book_title"`
-	Closed      bool   `json:"closed"`
+	// BookID and PdfPage are the book and its page the topic was read from (nil when none or not shown).
+	BookID  *string `json:"book_id"`
+	PdfPage *int    `json:"pdf_page"`
+	Closed  bool    `json:"closed"`
 	// PostedAt is when the offer was posted (search engines show it as the date of the job posting).
 	PostedAt time.Time `json:"posted_at"`
 }
@@ -242,6 +245,24 @@ type PublicOffersResponse struct {
 	Company   *PublicFacet      `json:"company,omitempty"`
 	Cities    []PublicFacet     `json:"cities"`
 	Companies []PublicFacet     `json:"companies"`
+	// Countries are the countries of every open offer (« Tunisie », « France »…), most offers first.
+	Countries []PublicFacet `json:"countries"`
+	// AllTotal is how many offers are open on the whole board; Books how many PFE books they come from.
+	AllTotal int `json:"all_total"`
+	Books    int `json:"books"`
+	// TopCompanies and Skills are the companies and the skills most present in this list (all, one city, one
+	// company): at most publicTopCompanies and publicTopSkills.
+	TopCompanies []PublicFacet `json:"top_companies"`
+	Skills       []PublicFacet `json:"skills"`
+	// Book is the PFE book most of a company's offers come from (only with a company filter, nil without one).
+	Book *PublicBook `json:"book,omitempty"`
+}
+
+// PublicBook is the PFE book behind a company's offers: how many of its topics are open and the earliest deadline.
+type PublicBook struct {
+	ID       string  `json:"id"`
+	Topics   int     `json:"topics"`
+	ClosesOn *string `json:"closes_on"`
 }
 
 // PublicOfferItem is an offer in a public list: what anyone may read, never the recruiter's address or the source link.
@@ -260,6 +281,10 @@ type PublicOfferItem struct {
 	ClosesOn       *string   `json:"closes_on"`
 	Skills         []string  `json:"skills"`
 	EasyApply      bool      `json:"easy_apply"`
+	// Country is the country its location names (services.countryNameOf), "" when unknown or remote.
+	Country string `json:"country"`
+	// FromBook says the offer is a topic of a PFE book.
+	FromBook bool `json:"from_book"`
 }
 
 // PublicFacet is a city or a company with how many open offers it has.
@@ -267,4 +292,6 @@ type PublicFacet struct {
 	Slug  string `json:"slug"`
 	Name  string `json:"name"`
 	Count int    `json:"count"`
+	// Books is how many of those offers are topics of a PFE book (companies only; 0 is left out).
+	Books int `json:"books,omitempty"`
 }

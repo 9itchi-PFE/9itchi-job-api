@@ -125,3 +125,55 @@ func TestPublicOffersErrors(t *testing.T) {
 		assert.Equal(t, tc.code, apiErr.Code, name)
 	}
 }
+
+func TestCountryNameOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"Sfax, Tunisie": "Tunisie", "Tunisie": "Tunisie", "CAFPI Tunisie": "Tunisie", "La Marsa": "Tunisie",
+		"Paris": "France", "Mérignac": "France", "Lyon (69)": "France", "US Only": "États-Unis",
+		"Germany,  Ireland,  Spain": "Allemagne", "Toronto, Canada": "Canada", "Remote - Europe Timezone": "",
+		"Télétravail": "", "Europe": "", "": "", "Multi-sites": "",
+	} {
+		assert.Equal(t, want, countryNameOf(in), in)
+	}
+}
+
+func TestPublicOffersPagesData(t *testing.T) {
+	book, other := "b-1", "b-2"
+	d1, d2 := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	rows := []*db.JobSummary{
+		{ID: "1", Company: "SOPAL", Location: "Sfax", BookID: &book, ClosesOn: &d1, Skills: []string{"SolidWorks", "CATIA"}},
+		{ID: "2", Company: "SOPAL", Location: "Sfax", BookID: &book, ClosesOn: &d2, Skills: []string{"solidworks", " SolidWorks "}},
+		{ID: "3", Company: "SOPAL", Location: "Sfax", BookID: &other},
+		{ID: "4", Company: "Atlas Logiciel", Location: "Paris", Skills: []string{"Go"}},
+		{ID: "5", Company: "Atlas Logiciel", Location: "Télétravail"},
+	}
+	s := publicSvc(rows, nil)
+
+	res, apiErr := s.PublicOffers(context.Background(), api.PublicOffersQuery{})
+	require.Nil(t, apiErr)
+	assert.Equal(t, 5, res.AllTotal)
+	assert.Equal(t, 2, res.Books)
+	assert.Equal(t, []api.PublicFacet{{Slug: "tunisie", Name: "Tunisie", Count: 3}, {Slug: "france", Name: "France", Count: 1}}, res.Countries)
+	assert.Equal(t, api.PublicFacet{Slug: "sopal", Name: "SOPAL", Count: 3, Books: 3}, res.Companies[0])
+	assert.Equal(t, api.PublicFacet{Slug: "solidworks", Name: "SolidWorks", Count: 2}, res.Skills[0], "counted once per offer")
+	assert.Len(t, res.TopCompanies, 2)
+	assert.Nil(t, res.Book, "no book without a company")
+	assert.Equal(t, "Tunisie", res.Items[0].Country)
+	assert.True(t, res.Items[0].FromBook)
+	assert.False(t, res.Items[3].FromBook)
+
+	res, apiErr = s.PublicOffers(context.Background(), api.PublicOffersQuery{Company: "sopal"})
+	require.Nil(t, apiErr)
+	require.NotNil(t, res.Book)
+	assert.Equal(t, "b-1", res.Book.ID)
+	assert.Equal(t, 2, res.Book.Topics)
+	require.NotNil(t, res.Book.ClosesOn)
+	assert.Equal(t, "2026-12-08", *res.Book.ClosesOn, "the earliest deadline")
+	assert.Equal(t, 3, res.Company.Books)
+
+	res, apiErr = s.PublicOffers(context.Background(), api.PublicOffersQuery{City: "teletravail"})
+	require.Nil(t, apiErr)
+	assert.Equal(t, []api.PublicFacet{{Slug: "atlas-logiciel", Name: "Atlas Logiciel", Count: 1}}, res.TopCompanies)
+	assert.Empty(t, res.Skills)
+	assert.NotNil(t, res.Skills)
+}

@@ -401,6 +401,7 @@ func (s *jobService) PublicJob(ctx context.Context, id string) (*api.PublicJobRe
 			return nil, internalError("get book", err)
 		default:
 			res.BookCompany, res.BookTitle = b.Company, b.Title
+			res.BookID, res.PdfPage = j.BookID, j.PdfPage
 		}
 	}
 	return res, nil
