@@ -47,8 +47,14 @@ type BookRepository interface {
 	// Publish shows the book and the topics named to students. ok is false, and nothing changes, when a topic named
 	// is not a topic of this book. A book still being read, or whose reading failed, is ErrConflict.
 	Publish(ctx context.Context, id string, jobIDs []string, by string, day time.Time) (ok bool, err error)
-	// Delete removes a book that was never published, its PDF and its topics. ErrConflict for a published book.
+	// Delete removes a book in any state, its PDF and all its topics, published ones included (saved jobs go with
+	// them).
 	Delete(ctx context.Context, id string) error
+	// Archive takes a published book away from students: the book and its published topics become archived. A book
+	// in another state is ErrConflict.
+	Archive(ctx context.Context, id string) error
+	// Unarchive publishes an archived book again, with the topics it had published. Another state is ErrConflict.
+	Unarchive(ctx context.Context, id string) error
 	// ImportHealth counts the books whose reading failed since failedSince, and those still being read since before
 	// stuckBefore (for the watch).
 	ImportHealth(ctx context.Context, failedSince, stuckBefore time.Time) (failed, stuck int, err error)
@@ -171,7 +177,8 @@ func adminBooks(tail string) string {
 	return `SELECT ` + prefixed("b", bookColumns) + `, f.filename, f.size AS file_size,
   (SELECT count(*) FROM jobs j WHERE j.book_id = b.id AND j.review_status = 'pending')::int AS pending,
   (SELECT count(*) FROM jobs j WHERE j.book_id = b.id AND j.review_status = 'published')::int AS published,
-  (SELECT count(*) FROM jobs j WHERE j.book_id = b.id AND j.review_status = 'hidden')::int AS hidden
+  (SELECT count(*) FROM jobs j WHERE j.book_id = b.id AND j.review_status = 'hidden')::int AS hidden,
+  (SELECT count(*) FROM jobs j WHERE j.book_id = b.id AND j.review_status = 'archived')::int AS archived
 FROM pfe_books b LEFT JOIN pfe_book_files f ON f.book_id = b.id` + tail
 }
 
@@ -364,13 +371,40 @@ func (r *bookRepository) Delete(ctx context.Context, id string) error {
 		if err := r.store.Conn(ctx).QueryRow(ctx, `SELECT status FROM pfe_books WHERE id = $1 FOR UPDATE`, id).Scan(&status); err != nil {
 			return MapError(err)
 		}
-		if status == db.BookPublished {
-			return ErrConflict
-		}
-		if _, err := r.store.Conn(ctx).Exec(ctx, `DELETE FROM jobs WHERE book_id = $1 AND review_status <> 'published'`, id); err != nil {
+		if _, err := r.store.Conn(ctx).Exec(ctx, `DELETE FROM jobs WHERE book_id = $1`, id); err != nil {
 			return MapError(err)
 		}
 		_, err := r.store.Conn(ctx).Exec(ctx, `DELETE FROM pfe_books WHERE id = $1`, id)
+		return MapError(err)
+	})
+}
+
+func (r *bookRepository) Archive(ctx context.Context, id string) error {
+	return r.moveBook(ctx, id, db.BookPublished, db.BookArchived, db.ReviewPublished, db.ReviewArchived)
+}
+
+func (r *bookRepository) Unarchive(ctx context.Context, id string) error {
+	return r.moveBook(ctx, id, db.BookArchived, db.BookPublished, db.ReviewArchived, db.ReviewPublished)
+}
+
+// moveBook changes a book from status from to status to, and its topics from review state topicsFrom to topicsTo,
+// together. ErrNotFound for an unknown book, ErrConflict for a book not in status from.
+func (r *bookRepository) moveBook(ctx context.Context, id, from, to, topicsFrom, topicsTo string) error {
+	return r.store.WithTx(ctx, func(ctx context.Context) error {
+		ctx, cancel := QueryTimeout(ctx)
+		defer cancel()
+		var status string
+		if err := r.store.Conn(ctx).QueryRow(ctx, `SELECT status FROM pfe_books WHERE id = $1 FOR UPDATE`, id).Scan(&status); err != nil {
+			return MapError(err)
+		}
+		if status != from {
+			return ErrConflict
+		}
+		if _, err := r.store.Conn(ctx).Exec(ctx, `UPDATE pfe_books SET status = $2, updated_at = now() WHERE id = $1`, id, to); err != nil {
+			return MapError(err)
+		}
+		_, err := r.store.Conn(ctx).Exec(ctx, `
+UPDATE jobs SET review_status = $3, updated_at = now() WHERE book_id = $1 AND review_status = $2`, id, topicsFrom, topicsTo)
 		return MapError(err)
 	})
 }

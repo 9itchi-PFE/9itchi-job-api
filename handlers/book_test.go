@@ -120,6 +120,12 @@ func (m *mockBookAdmin) Delete(_ context.Context, id string) *models.ApiError {
 	_, err := m.one(id)
 	return err
 }
+func (m *mockBookAdmin) Archive(_ context.Context, id string) (*api.AdminBookResponse, *models.ApiError) {
+	return m.one(id)
+}
+func (m *mockBookAdmin) Unarchive(_ context.Context, id string) (*api.AdminBookResponse, *models.ApiError) {
+	return m.one(id)
+}
 func (m *mockBookAdmin) File(_ context.Context, id string, forStudent bool) (*db.BookFile, *models.ApiError) {
 	m.forStudent = forStudent
 	if _, err := m.one(id); err != nil {
@@ -195,6 +201,13 @@ func TestBookAdminHandlers(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, w.Code)
 	w = do(DeleteBook(m), http.MethodDelete, "/admin/books/missing", "/admin/books/:id", "")
 	assert.Equal(t, http.StatusNotFound, w.Code)
+
+	for name, h := range map[string]gin.HandlerFunc{"archive": ArchiveBook(m), "unarchive": UnarchiveBook(m)} {
+		w = do(h, http.MethodPost, "/admin/books/b/"+name, "/admin/books/:id/"+name, "")
+		assert.Equal(t, http.StatusOK, w.Code, name)
+		w = do(h, http.MethodPost, "/admin/books/missing/"+name, "/admin/books/:id/"+name, "")
+		assert.Equal(t, http.StatusNotFound, w.Code, name)
+	}
 
 	w = do(BookPDF(m, true), http.MethodGet, "/books/b/pdf", "/books/:id/pdf", "")
 	assert.Equal(t, http.StatusOK, w.Code)

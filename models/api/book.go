@@ -68,6 +68,7 @@ type BookTopicCounts struct {
 	Pending   int `json:"pending"`
 	Published int `json:"published"`
 	Hidden    int `json:"hidden"`
+	Archived  int `json:"archived"`
 }
 
 // BookTopicResponse is one topic of a book on the admin's check screen. Ready is false when the subject is too

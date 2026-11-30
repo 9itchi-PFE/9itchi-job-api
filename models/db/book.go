@@ -29,6 +29,7 @@ const (
 	BookDraft     = "draft"     // read, waiting for the admin's check
 	BookFailed    = "failed"    // the PDF could not be read into topics
 	BookPublished = "published"
+	BookArchived  = "archived" // taken away from students; its published topics are archived with it
 )
 
 // Why the reading of a PDF failed or stopped early.
@@ -56,6 +57,7 @@ type AdminBook struct {
 	Pending   int     `db:"pending"`
 	Published int     `db:"published"`
 	Hidden    int     `db:"hidden"`
+	Archived  int     `db:"archived"`
 }
 
 // BookTopic is one topic of a book as the admin checks it.

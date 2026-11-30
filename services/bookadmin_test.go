@@ -378,8 +378,7 @@ func TestDeleteRetryAndFileOfABook(t *testing.T) {
 	failure := error(nil)
 	e.books.DeleteFn = func(context.Context, string) error { return failure }
 	assert.Nil(t, e.svc.Delete(ctx, bookID))
-	for err, code := range map[error]int{repositories.ErrNotFound: http.StatusNotFound, repositories.ErrConflict: http.StatusConflict,
-		errors.New("db down"): http.StatusInternalServerError} {
+	for err, code := range map[error]int{repositories.ErrNotFound: http.StatusNotFound, errors.New("db down"): http.StatusInternalServerError} {
 		failure = err
 		assert.Equal(t, code, e.svc.Delete(ctx, bookID).Code)
 	}
@@ -497,4 +496,38 @@ func TestBooksHealth(t *testing.T) {
 	_, apiErr = e.svc.Health(context.Background())
 	require.NotNil(t, apiErr)
 	assert.Equal(t, 500, apiErr.Code)
+}
+
+func TestArchiveAndUnarchiveABook(t *testing.T) {
+	ctx := context.Background()
+	e := newBookEnv()
+	var archived, restored string
+	failure := error(nil)
+	e.books.ArchiveFn = func(_ context.Context, id string) error { archived = id; return failure }
+	e.books.UnarchiveFn = func(_ context.Context, id string) error { restored = id; return failure }
+	e.books.AdminGetFn = func(_ context.Context, id string) (*db.AdminBook, error) {
+		return &db.AdminBook{Book: db.Book{ID: id, Company: "Novapay", Status: db.BookArchived}, Archived: 12}, nil
+	}
+
+	b, apiErr := e.svc.Archive(ctx, strings.ToUpper(bookID))
+	require.Nil(t, apiErr)
+	assert.Equal(t, bookID, archived, "the id is lower-cased")
+	assert.Equal(t, db.BookArchived, b.Status)
+	assert.Equal(t, 12, b.Counts.Archived)
+	_, apiErr = e.svc.Unarchive(ctx, bookID)
+	require.Nil(t, apiErr)
+	assert.Equal(t, bookID, restored)
+
+	for err, code := range map[error]int{repositories.ErrNotFound: http.StatusNotFound, repositories.ErrConflict: http.StatusConflict,
+		errors.New("db down"): http.StatusInternalServerError} {
+		failure = err
+		_, a := e.svc.Archive(ctx, bookID)
+		assert.Equal(t, code, a.Code)
+		_, a = e.svc.Unarchive(ctx, bookID)
+		assert.Equal(t, code, a.Code)
+	}
+	_, apiErr = e.svc.Archive(ctx, "x")
+	assert.Equal(t, http.StatusBadRequest, apiErr.Code)
+	_, apiErr = e.svc.Unarchive(ctx, "x")
+	assert.Equal(t, http.StatusBadRequest, apiErr.Code)
 }
