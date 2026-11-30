@@ -35,8 +35,10 @@ const (
 	maxParallelReads = 2
 	// queueWait bounds that wait; past it the book fails and can be read again with « Réessayer ».
 	queueWait = importTimeout
-	// maxAdminBooks bounds GET /admin/books.
-	maxAdminBooks = 200
+	// maxAdminBooks bounds GET /admin/books without page (importbooks reads every book to skip those already there).
+	maxAdminBooks = 2000
+	// adminBooksPage is the default page size of GET /admin/books with page.
+	adminBooksPage = 20
 	// autoPublishTimeout bounds the automatic publishing of one book read (its skills are asked to ai-api).
 	autoPublishTimeout = 10 * time.Minute
 )
@@ -51,8 +53,9 @@ type BookExtractor interface {
 type BookAdminService interface {
 	// GET /internal/health/books: readings that failed in the last day, or seem stuck (the watch alerts on them)
 	Health(ctx context.Context) (*api.BooksHealthResponse, *models.ApiError)
-	// GET /admin/books: every book, newest first
-	List(ctx context.Context) (*api.AdminBookListResponse, *models.ApiError)
+	// GET /admin/books: the books of a status (all when empty), newest first, a page at a time, with the count of each
+	// status
+	List(ctx context.Context, q api.AdminBookListQuery) (*api.AdminBookListResponse, *models.ApiError)
 	// GET /admin/books/:id: the book, its topics in every state and what they have in common
 	Get(ctx context.Context, id string) (*api.AdminBookResponse, *models.ApiError)
 	// POST /admin/books/import: keep the PDF and read its topics in the background (the book is « importing »)
@@ -116,12 +119,23 @@ func toAdminBook(b *db.AdminBook) api.AdminBookResponse {
 	return res
 }
 
-func (s *bookAdminService) List(ctx context.Context) (*api.AdminBookListResponse, *models.ApiError) {
-	rows, err := s.books.AdminList(ctx, maxAdminBooks)
+func (s *bookAdminService) List(ctx context.Context, q api.AdminBookListQuery) (*api.AdminBookListResponse, *models.ApiError) {
+	page, size := 1, maxAdminBooks
+	if q.Page > 0 {
+		page, size = q.Page, adminBooksPage
+		if q.PageSize > 0 {
+			size = q.PageSize
+		}
+	}
+	rows, total, err := s.books.AdminList(ctx, q.Status, size, (page-1)*size)
 	if err != nil {
 		return nil, internalError("list admin books", err)
 	}
-	out := &api.AdminBookListResponse{Items: make([]api.AdminBookResponse, 0, len(rows))}
+	counts, err := s.books.AdminCounts(ctx)
+	if err != nil {
+		return nil, internalError("count admin books", err)
+	}
+	out := &api.AdminBookListResponse{Items: make([]api.AdminBookResponse, 0, len(rows)), Total: total, Page: page, PageSize: size, Counts: counts}
 	for _, r := range rows {
 		if r != nil {
 			out.Items = append(out.Items, toAdminBook(r))

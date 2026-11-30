@@ -19,7 +19,12 @@ import (
 // ListAdminBooks: GET /admin/books (admin) every PFE book, in any state.
 func ListAdminBooks(svc services.BookAdminService) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		result, apiErr := svc.List(c.Request.Context())
+		var q api.AdminBookListQuery
+		if err := c.ShouldBindQuery(&q); err != nil {
+			models.FormatError(c, &models.ApiError{Code: http.StatusBadRequest, Error: errors.New("status must be a book state, page and page_size positive numbers (page_size at most 100)")})
+			return
+		}
+		result, apiErr := svc.List(c.Request.Context(), q)
 		if apiErr != nil {
 			models.FormatError(c, apiErr)
 			return

@@ -16,7 +16,8 @@ type BookRepository struct {
 	Created    *db.Book
 
 	HasFileFn        func(ctx context.Context, bookID string) (bool, error)
-	AdminListFn      func(ctx context.Context, limit int) ([]*db.AdminBook, error)
+	AdminListFn      func(ctx context.Context, status string, limit, offset int) ([]*db.AdminBook, int, error)
+	AdminCountsFn    func(ctx context.Context) (map[string]int, error)
 	AdminGetFn       func(ctx context.Context, id string) (*db.AdminBook, error)
 	TopicsFn         func(ctx context.Context, bookID string, limit int) ([]*db.BookTopic, error)
 	CreateImportedFn func(ctx context.Context, b *db.Book, f *db.BookFile) (*db.Book, error)
@@ -63,8 +64,12 @@ func (m *BookRepository) HasFile(ctx context.Context, bookID string) (bool, erro
 	return m.HasFileFn(ctx, bookID)
 }
 
-func (m *BookRepository) AdminList(ctx context.Context, limit int) ([]*db.AdminBook, error) {
-	return m.AdminListFn(ctx, limit)
+func (m *BookRepository) AdminList(ctx context.Context, status string, limit, offset int) ([]*db.AdminBook, int, error) {
+	return m.AdminListFn(ctx, status, limit, offset)
+}
+
+func (m *BookRepository) AdminCounts(ctx context.Context) (map[string]int, error) {
+	return m.AdminCountsFn(ctx)
 }
 
 func (m *BookRepository) AdminGet(ctx context.Context, id string) (*db.AdminBook, error) {

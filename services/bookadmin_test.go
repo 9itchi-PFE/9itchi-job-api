@@ -262,17 +262,37 @@ func TestGetAdminBook(t *testing.T) {
 	_, apiErr = e.svc.Get(ctx, bookID)
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
 
-	e.books.AdminListFn = func(_ context.Context, limit int) ([]*db.AdminBook, error) {
-		assert.Equal(t, maxAdminBooks, limit)
-		return []*db.AdminBook{{Book: db.Book{ID: bookID, Status: db.BookImporting}}, nil}, nil
+	var asked [3]any
+	e.books.AdminListFn = func(_ context.Context, status string, limit, offset int) ([]*db.AdminBook, int, error) {
+		asked = [3]any{status, limit, offset}
+		return []*db.AdminBook{{Book: db.Book{ID: bookID, Status: db.BookImporting}}, nil}, 41, nil
 	}
-	list, apiErr := e.svc.List(ctx)
+	counts := map[string]int{"published": 40, "importing": 1}
+	e.books.AdminCountsFn = func(context.Context) (map[string]int, error) { return counts, nil }
+	list, apiErr := e.svc.List(ctx, api.AdminBookListQuery{})
 	require.Nil(t, apiErr)
+	assert.Equal(t, [3]any{"", maxAdminBooks, 0}, asked, "without page, every book")
 	require.Len(t, list.Items, 1)
 	assert.Equal(t, db.BookImporting, list.Items[0].Status)
 	assert.False(t, list.Items[0].HasPDF)
-	e.books.AdminListFn = func(context.Context, int) ([]*db.AdminBook, error) { return nil, errors.New("db down") }
-	_, apiErr = e.svc.List(ctx)
+	assert.Equal(t, 41, list.Total)
+	assert.Equal(t, counts, list.Counts)
+	list, apiErr = e.svc.List(ctx, api.AdminBookListQuery{Status: "published", Page: 3})
+	require.Nil(t, apiErr)
+	assert.Equal(t, [3]any{"published", adminBooksPage, 2 * adminBooksPage}, asked)
+	assert.Equal(t, 3, list.Page)
+	assert.Equal(t, adminBooksPage, list.PageSize)
+	_, apiErr = e.svc.List(ctx, api.AdminBookListQuery{Page: 2, PageSize: 50})
+	require.Nil(t, apiErr)
+	assert.Equal(t, [3]any{"", 50, 50}, asked)
+
+	e.books.AdminCountsFn = func(context.Context) (map[string]int, error) { return nil, errors.New("db down") }
+	_, apiErr = e.svc.List(ctx, api.AdminBookListQuery{})
+	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
+	e.books.AdminListFn = func(context.Context, string, int, int) ([]*db.AdminBook, int, error) {
+		return nil, 0, errors.New("db down")
+	}
+	_, apiErr = e.svc.List(ctx, api.AdminBookListQuery{})
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
 }
 
