@@ -30,7 +30,8 @@ func TestCompanyFromFile(t *testing.T) {
 }
 
 func longText(words ...string) string {
-	return strings.Repeat(strings.Join(words, " ")+" ", 20)
+	// One line per repeat: text running off the page is not read (MuPDF leaves it out, as a viewer does).
+	return strings.TrimSpace(strings.Repeat(strings.Join(words, " ")+"\n", 20))
 }
 
 func TestRunPlanWritesCSV(t *testing.T) {
