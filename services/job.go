@@ -392,7 +392,7 @@ func (s *jobService) PublicJob(ctx context.Context, id string) (*api.PublicJobRe
 		ContractType: full.ContractType, Source: full.Source, Description: full.Description, StipendTND: full.StipendTND,
 		DurationMonths: full.DurationMonths, WorkMode: full.WorkMode, ClosesOn: full.ClosesOn, StartsOn: full.StartsOn,
 		Skills: full.Skills, PairOK: full.PairOK, EasyApply: full.EasyApply, Topic: full.Topic,
-		Closed: j.ClosesOn != nil && j.ClosesOn.Before(s.today()), PostedAt: j.PostedAt}
+		Closed: j.ClosesOn != nil && j.ClosesOn.Before(s.today()), PostedAt: j.PostedAt, City: cityOf(full.Location)}
 	if j.BookID != nil {
 		b, err := s.books.GetByID(ctx, *j.BookID)
 		switch {

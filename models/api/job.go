@@ -99,10 +99,13 @@ type JobResponse struct {
 // PublicJobResponse is a published offer as anyone with its link sees it (screen 7.2), with no account: no
 // saved state, no recruiter address. Closed is true once its closing day is past.
 type PublicJobResponse struct {
-	ID             string   `json:"id"`
-	Title          string   `json:"title"`
-	Company        string   `json:"company"`
-	Location       string   `json:"location"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Company  string `json:"company"`
+	Location string `json:"location"`
+	// City is the city students pick offers by (services.cityOf): a governorate seat, « Télétravail », « À l'étranger »
+	// or "".
+	City           string   `json:"city"`
 	ContractType   string   `json:"contract_type"`
 	Source         string   `json:"source"`
 	Description    string   `json:"description"`
@@ -243,10 +246,12 @@ type PublicOffersResponse struct {
 
 // PublicOfferItem is an offer in a public list: what anyone may read, never the recruiter's address or the source link.
 type PublicOfferItem struct {
-	ID             string    `json:"id"`
-	Title          string    `json:"title"`
-	Company        string    `json:"company"`
-	Location       string    `json:"location"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Company  string `json:"company"`
+	Location string `json:"location"`
+	// City is the city students pick offers by (services.cityOf), the one its /offres/ville page lists it under.
+	City           string    `json:"city"`
 	Snippet        string    `json:"snippet"`
 	PostedAt       time.Time `json:"posted_at"`
 	StipendTND     *int      `json:"stipend_tnd"`
