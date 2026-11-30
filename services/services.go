@@ -15,8 +15,10 @@ import (
 // Services holds service implementations and the peer clients they call.
 type Services struct {
 	// Erase removes what this service keeps about a deleted account.
-	Erase         EraseService
-	Job           JobService
+	Erase EraseService
+	Job   JobService
+	// BookPreview draws the book page of a public offer, too small to read.
+	BookPreview   BookPreviewService
 	Preferences   PreferencesService
 	Book          BookService
 	Collect       CollectService
@@ -67,8 +69,9 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 	reader := feeds.NewReader(config.CollectorUserAgent)
 	publicReader := feeds.NewPublicReader(config.CollectorUserAgent)
 	var cover CoverRenderer
+	var pages PageRenderer
 	if m := logos.NewMutool(); m != nil {
-		cover = m
+		cover, pages = m, m
 	} else {
 		utils.Logger.Logger.Warnw("mutool not found: logos are not read from book covers")
 	}
@@ -94,6 +97,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 		LogoFinder:    logoFinder,
 		OfferRead:     NewOfferReadService(publicReader, aiClient),
 		CompanySearch: NewCompanySearchService(repos.Job),
+		BookPreview:   NewBookPreviewService(repos.Job, repos.Book, pages),
 		Clients: &Clients{
 			Ai:       aiClient,
 			Account:  account.New(config.AccountAPIURL, config.InternalAPIKey),

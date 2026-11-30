@@ -66,6 +66,20 @@ func PublicJob(svc services.JobService) gin.HandlerFunc {
 	}
 }
 
+// PublicJobPage: GET /public/jobs/:id/page (public) the PFE book page the topic was read from, as a PNG too small to
+// read (the shared offer page shows it blurred under « Crée ton compte pour la lire »).
+func PublicJobPage(svc services.BookPreviewService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		png, apiErr := svc.Page(c.Request.Context(), c.Param("id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.Header("Cache-Control", "public, max-age=86400")
+		c.Data(http.StatusOK, "image/png", png)
+	}
+}
+
 // PublicIndex: GET /public/jobs (public) the published offers still open, for the sitemap of the site.
 func PublicIndex(svc services.JobService) gin.HandlerFunc {
 	return func(c *gin.Context) {
