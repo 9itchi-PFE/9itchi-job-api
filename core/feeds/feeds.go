@@ -137,7 +137,7 @@ func NewReader(userAgent string) *Reader {
 		SmartRecruitersBase: "https://api.smartrecruiters.com",
 		RecruiteeBase:       "https://%s.recruitee.com",
 		AdzunaBase:          "https://api.adzuna.com",
-		JSearchBase:         "https://jsearch.p.rapidapi.com",
+		JSearchBase:         "https://api.openwebninja.com",
 		TheirStackBase:      "https://api.theirstack.com",
 		CareerjetBase:       "https://search.api.careerjet.net",
 	}

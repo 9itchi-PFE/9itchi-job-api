@@ -31,13 +31,13 @@ func TestKeyRingTakesTurnsAndRestsRefusedKeys(t *testing.T) {
 func TestKeyedBoardTakesTheAdminKeysInTurn(t *testing.T) {
 	var seen []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		k := r.Header.Get("X-RapidAPI-Key")
+		k := r.Header.Get("X-API-Key")
 		seen = append(seen, k)
 		switch k {
 		case "spent":
 			w.WriteHeader(http.StatusTooManyRequests)
 		case "env-key", "good":
-			_, _ = w.Write([]byte(`{"data":[]}`))
+			_, _ = w.Write([]byte(`{"data":{"jobs":[]}}`))
 		default:
 			w.WriteHeader(http.StatusUnauthorized)
 		}

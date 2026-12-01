@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -68,22 +69,23 @@ func TestAdzuna(t *testing.T) {
 func TestJSearch(t *testing.T) {
 	var got *http.Request
 	r := keyedServer(t, "jsearch.json", func(req *http.Request) { got = req })
-	b := newJSearch(BoardConfig{Key: "rapid-key", Queries: []string{"stage"}, Countries: []string{"tn", "fr"}}, r)
+	b := newJSearch(BoardConfig{Key: "ninja-key", Queries: []string{"stage"}, Countries: []string{"tn", "fr"}}, r)
 	require.NotNil(t, b)
 
 	res, err := b.Fetch(context.Background(), 1)
 	require.NoError(t, err)
-	assert.Equal(t, "/search", got.URL.Path)
-	assert.Equal(t, "rapid-key", got.Header.Get("X-RapidAPI-Key"))
-	assert.Equal(t, "jsearch.p.rapidapi.com", got.Header.Get("X-RapidAPI-Host"))
+	assert.Equal(t, "/jsearch/search-v2", got.URL.Path)
+	assert.Equal(t, "ninja-key", got.Header.Get("X-API-Key"))
 	q := got.URL.Query()
-	assert.Equal(t, []string{"stage", "fr", "month"}, []string{q.Get("query"), q.Get("country"), q.Get("date_posted")})
-	assert.Equal(t, BoardResult{Next: 0, Calls: 1, Key: "rapid-key", Postings: []Posting{
+	assert.Equal(t, []string{"stage", "fr", "fr", "month"}, []string{q.Get("query"), q.Get("country"), q.Get("language"), q.Get("date_posted")})
+	assert.Equal(t, BoardResult{Next: 0, Calls: 1, Key: "ninja-key", Postings: []Posting{
 		{Title: "Stage - Ingénieur DevOps", Company: "Gamma", Location: "Paris, France", URL: "https://www.linkedin.com/jobs/view/123",
 			Text: "Vous rejoindrez l'équipe infrastructure.\nKubernetes, Terraform.", PostedAt: day("2026-11-20T00:00:00Z"),
 			Contract: "Intern", Source: "LinkedIn"},
 		{Title: "Internship Backend", Company: "Delta", Location: "Lyon, FR", URL: "https://delta.example/jobs/1",
 			Text: "Go, PostgreSQL.", PostedAt: day("2026-11-19T08:30:00Z"), Remote: true, Contract: "Intern", Source: "JSearch"},
+		{Title: "Stage PFE Data", Company: "Attijari Bank", Location: "Tunis", URL: "https://www.keejob.com/offres-emploi/1",
+			Text: "Python, SQL.", PostedAt: day("2025-11-20T00:00:00Z"), Contract: "Stage", Source: "Keejob"},
 	}}, res)
 
 	assert.Nil(t, newJSearch(BoardConfig{Queries: []string{"stage"}, Countries: []string{"fr"}}, r), "no key")
@@ -136,6 +138,7 @@ func TestCareerjet(t *testing.T) {
 	assert.Equal(t, []string{"stage", "fr_TN", "50", "9itchibot/1.0 (+test)"},
 		[]string{q.Get("keywords"), q.Get("locale_code"), q.Get("page_size"), q.Get("user_agent")})
 	assert.NotEmpty(t, q.Get("user_ip"))
+	assert.Equal(t, "https://9itchi-pfe.com/jobs?q="+url.QueryEscape(q.Get("keywords")), got.Header.Get("Referer"))
 	assert.Equal(t, 0, res.Next, "one pair: always 0")
 	assert.Equal(t, 1, res.Calls)
 	require.Len(t, res.Postings, 2)

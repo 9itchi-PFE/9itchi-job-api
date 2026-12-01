@@ -19,6 +19,9 @@ var careerjetLocales = map[string]string{
 // careerjetUserIP is sent as user_ip: the API wants the visitor's address, a scheduled run has none.
 const careerjetUserIP = "127.0.0.1"
 
+// careerjetReferer is sent as Referer: the API wants the page that shows the results (the offers page).
+const careerjetReferer = "https://9itchi-pfe.com/jobs"
+
 // careerjet reads the Careerjet API v4 https://search.api.careerjet.net/v4/query (Basic auth, the API key as user
 // and no password; the key comes from CAREERJET_API_KEY), one query x country per run, newest first.
 type careerjet struct {
@@ -56,7 +59,8 @@ func (b *careerjet) Fetch(ctx context.Context, cursor int) (BoardResult, error) 
 		} `json:"jobs"`
 	}
 	key, err := b.keys.call(func(key string) error {
-		header := http.Header{"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte(key+":"))}}
+		header := http.Header{"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte(key+":"))},
+			"Referer": {careerjetReferer + "?" + url.Values{"q": {query}}.Encode()}}
 		return b.r.sendJSON(ctx, http.MethodGet, b.r.CareerjetBase+"/v4/query?"+q.Encode(), header, nil, &res)
 	})
 	if err != nil {
