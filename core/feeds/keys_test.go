@@ -79,7 +79,10 @@ func TestKeyedBoardWaitsForAnAdminKey(t *testing.T) {
 	b := newTheirStack(cfg, r)
 	require.NotNil(t, b, "an admin may set a key later")
 	res, err := b.Fetch(context.Background(), 0)
-	assert.True(t, errors.Is(err, ErrAuth))
+	assert.True(t, errors.Is(err, ErrNoKey))
+	assert.False(t, errors.Is(err, ErrAuth), "no key is not a refused key: no 24 h pause")
 	assert.Zero(t, res.Calls, "no key: no call")
+	set := NewBoardSet(map[string]BoardConfig{TheirStack: cfg}, r)
+	assert.False(t, set.Enabled(TheirStack), "RunDue skips a keyed board without a key")
 	assert.Nil(t, newTheirStack(BoardConfig{Queries: cfg.Queries, Countries: cfg.Countries}, r), "neither key nor tracker: disabled")
 }

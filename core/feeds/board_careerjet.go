@@ -82,3 +82,6 @@ func careerjetDate(s string) *time.Time {
 	}
 	return parseTime(s)
 }
+
+// HasKey tells whether the board has a key now (BoardSet.Enabled).
+func (b *careerjet) HasKey() bool { return b.keys.HasKey() }

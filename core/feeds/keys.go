@@ -83,6 +83,10 @@ type boardKeys struct {
 // set tells whether the board may have a key: env keys, or an admin token to read at run time.
 func (k boardKeys) set() bool { return k.token != nil || len(splitKeys(k.env)) > 0 }
 
+// HasKey tells whether a key is there now (env, or the admin token): RunDue skips a keyed board without one instead
+// of running it into a refusal and a 24 h pause.
+func (k boardKeys) HasKey() bool { return len(k.list()) > 0 }
+
 func (k boardKeys) list() []string {
 	if k.token != nil {
 		if keys := splitKeys(k.token()); len(keys) > 0 {
@@ -94,11 +98,11 @@ func (k boardKeys) list() []string {
 
 // call runs one paid call with the keys: a refused answer (ErrAuth, ErrRateLimited) rests that key and the next is
 // tried, so the source is paused only when every key was refused. It returns the key of the last try (the one the
-// call is charged to) and its error; no key at all is ErrAuth.
+// call is charged to) and its error; no key at all (the tracker briefly down, say) is ErrNoKey, not a refusal.
 func (k boardKeys) call(fn func(key string) error) (string, error) {
 	keys := k.list()
 	if len(keys) == 0 {
-		return "", fmt.Errorf("%s: no API key: %w", k.kind, ErrAuth)
+		return "", fmt.Errorf("%s: %w", k.kind, ErrNoKey)
 	}
 	ring := ringOf(k.kind)
 	order := ring.order(keys, time.Now())

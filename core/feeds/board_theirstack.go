@@ -80,3 +80,6 @@ func (b *theirStack) Fetch(ctx context.Context, cursor int) (BoardResult, error)
 	}
 	return BoardResult{Postings: out, Next: next, Calls: len(res.Data), Key: key}, nil
 }
+
+// HasKey tells whether the board has a key now (BoardSet.Enabled).
+func (b *theirStack) HasKey() bool { return b.keys.HasKey() }

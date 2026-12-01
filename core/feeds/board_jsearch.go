@@ -67,3 +67,6 @@ func (b *jsearch) Fetch(ctx context.Context, cursor int) (BoardResult, error) {
 	}
 	return BoardResult{Postings: out, Next: next, Calls: 1, Key: key}, nil
 }
+
+// HasKey tells whether the board has a key now (BoardSet.Enabled).
+func (b *jsearch) HasKey() bool { return b.keys.HasKey() }

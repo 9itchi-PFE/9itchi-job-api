@@ -107,8 +107,12 @@ func NewBoardSet(configs map[string]BoardConfig, r *Reader) *BoardSet {
 }
 
 // Enabled tells whether a board of this kind can run.
+// A keyed board counts only while it has a key (an admin may add or remove one at any time).
 func (s *BoardSet) Enabled(kind string) bool {
-	_, ok := s.boards[kind]
+	b, ok := s.boards[kind]
+	if k, keyed := b.(interface{ HasKey() bool }); ok && keyed {
+		return k.HasKey()
+	}
 	return ok
 }
 
