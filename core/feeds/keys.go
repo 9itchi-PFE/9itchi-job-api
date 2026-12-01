@@ -109,7 +109,7 @@ func (k boardKeys) call(fn func(key string) error) (string, error) {
 	var err error
 	for i, key := range order {
 		err = fn(key)
-		if !(errors.Is(err, ErrAuth) || errors.Is(err, ErrRateLimited)) || i == len(order)-1 {
+		if (!errors.Is(err, ErrAuth) && !errors.Is(err, ErrRateLimited)) || i == len(order)-1 {
 			return key, err
 		}
 		ring.rest(key, time.Now().Add(keyRest))
