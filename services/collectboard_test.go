@@ -11,6 +11,7 @@ import (
 	"9itchi-job-api/models/db"
 	"9itchi-job-api/repositories"
 	"9itchi-job-api/services/mocks"
+	"9itchi-job-api/utils"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -24,7 +25,7 @@ func TestCollectBoard(t *testing.T) {
 	boards := &fakeBoards{FetchFn: func(_ context.Context, kind string, cursor int) (feeds.BoardResult, error) {
 		assert.Equal(t, feeds.RemoteOK, kind)
 		assert.Equal(t, 3, cursor, "a board starts where the last run stopped")
-		return feeds.BoardResult{Next: 4, Calls: 1, Postings: []feeds.Posting{
+		return feeds.BoardResult{Next: 4, Calls: 1, Key: "key-a", Postings: []feeds.Posting{
 			{Title: "Stage PFE React", Company: "Acme", Location: "Remote", URL: "https://b.example/1", Source: "Indeed", PostedAt: &recent,
 				Remote: true},
 			{Title: "Backend Developer", Contract: "Internship", Company: "Beta", Location: "Tunis", URL: "https://b.example/2"},
@@ -51,7 +52,7 @@ func TestCollectBoard(t *testing.T) {
 	svc := newCollect(sources, jobs, &fakeReader{}, &fakeExtractor{})
 	svc.boards = boards
 	used := map[string]int64{}
-	svc.usage = func(p string, n int64) { used[p] += n }
+	svc.usage = func(p string, n int64, key string) { used[p+"|"+key] += n }
 	svc.terms = &mocks.PreferencesRepository{TopTermsFn: func(_ context.Context, limit int) ([]string, error) {
 		assert.Equal(t, maxStudentTerms, limit)
 		return []string{"react", "data"}, nil
@@ -70,7 +71,7 @@ func TestCollectBoard(t *testing.T) {
 	require.Len(t, sources.Results, 1)
 	assert.Equal(t, db.RunResult{State: db.SourceOK, Found: 6, Inserted: 2, Cursor: 4, Calls: 1}, sources.Results[0])
 	assert.Equal(t, 1, sources.Runs[0].Duplicates)
-	assert.Equal(t, map[string]int64{feeds.RemoteOK: 1}, used, "the paid calls reach the credit tracker")
+	assert.Equal(t, map[string]int64{feeds.RemoteOK + "|key-a": 1}, used, "the paid calls reach the credit tracker with their key")
 }
 
 func TestCollectBoardCursorWraps(t *testing.T) {
@@ -155,4 +156,18 @@ func TestRunDueBoards(t *testing.T) {
 	assert.Equal(t, 2, res.Started, "a board without its key is not started")
 	assert.Equal(t, []string{site.ID, board.ID}, claimed)
 	assert.Len(t, sources.Finished, 2)
+}
+
+func TestBoardConfigsReadTheAdminKeysPerKind(t *testing.T) {
+	c := utils.AppConfig{JSearchAPIKey: "env", CareerjetAPIKey: "cj"}
+	asked := []string{}
+	cfgs := boardConfigs(c, func(kind string) string { asked = append(asked, kind); return "admin-" + kind })
+	assert.Equal(t, "env", cfgs[feeds.JSearch].Key)
+	require.NotNil(t, cfgs[feeds.JSearch].Token)
+	assert.Equal(t, "admin-jsearch", cfgs[feeds.JSearch].Token())
+	assert.Equal(t, "admin-careerjet", cfgs[feeds.Careerjet].Token())
+	assert.Nil(t, cfgs[feeds.RemoteOK].Token, "free boards have no key")
+	assert.Equal(t, []string{feeds.JSearch, feeds.Careerjet}, asked, "read on demand")
+
+	assert.Nil(t, boardConfigs(c, nil)[feeds.JSearch].Token, "tracker off: env keys only")
 }

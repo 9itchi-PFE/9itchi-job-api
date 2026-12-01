@@ -23,28 +23,27 @@ const careerjetUserIP = "127.0.0.1"
 // and no password; the key comes from CAREERJET_API_KEY), one query x country per run, newest first.
 type careerjet struct {
 	r                  *Reader
-	auth               string
+	keys               boardKeys
 	queries, countries []string
 }
 
 func newCareerjet(c BoardConfig, r *Reader) Board {
-	key := c.Key
-	if key == "" {
-		key = c.ID
+	env := c.Key
+	if env == "" {
+		env = c.ID
 	}
+	keys := boardKeys{kind: Careerjet, env: env, token: c.Token}
 	countries := supported(c.Countries, func(s string) bool { _, ok := careerjetLocales[s]; return ok })
-	if key == "" || len(c.Queries) == 0 || len(countries) == 0 {
+	if !keys.set() || len(c.Queries) == 0 || len(countries) == 0 {
 		return nil
 	}
-	return &careerjet{r: r, auth: "Basic " + base64.StdEncoding.EncodeToString([]byte(key+":")), queries: c.Queries,
-		countries: countries}
+	return &careerjet{r: r, keys: keys, queries: c.Queries, countries: countries}
 }
 
 func (b *careerjet) Fetch(ctx context.Context, cursor int) (BoardResult, error) {
 	query, country, next := rotation(b.queries, b.countries, cursor)
 	q := url.Values{"keywords": {query}, "locale_code": {careerjetLocales[country]}, "user_ip": {careerjetUserIP},
 		"user_agent": {b.r.UserAgent}, "page_size": {"50"}, "sort": {"date"}}
-	header := http.Header{"Authorization": {b.auth}}
 	var res struct {
 		Type string `json:"type"`
 		Jobs []struct {
@@ -56,18 +55,22 @@ func (b *careerjet) Fetch(ctx context.Context, cursor int) (BoardResult, error) 
 			Date        string `json:"date"`
 		} `json:"jobs"`
 	}
-	if err := b.r.sendJSON(ctx, http.MethodGet, b.r.CareerjetBase+"/v4/query?"+q.Encode(), header, nil, &res); err != nil {
-		return BoardResult{Calls: 1}, err
+	key, err := b.keys.call(func(key string) error {
+		header := http.Header{"Authorization": {"Basic " + base64.StdEncoding.EncodeToString([]byte(key+":"))}}
+		return b.r.sendJSON(ctx, http.MethodGet, b.r.CareerjetBase+"/v4/query?"+q.Encode(), header, nil, &res)
+	})
+	if err != nil {
+		return BoardResult{Calls: called(key), Key: key}, err
 	}
 	out := []Posting{}
 	if !strings.EqualFold(res.Type, "JOBS") {
-		return BoardResult{Postings: out, Next: next, Calls: 1}, nil
+		return BoardResult{Postings: out, Next: next, Calls: 1, Key: key}, nil
 	}
 	for _, j := range res.Jobs {
 		out = append(out, Posting{Title: Text(j.Title), Company: j.Company, Location: j.Locations, URL: j.URL,
 			Text: Text(j.Description), PostedAt: careerjetDate(j.Date), Source: "Careerjet"})
 	}
-	return BoardResult{Postings: out, Next: next, Calls: 1}, nil
+	return BoardResult{Postings: out, Next: next, Calls: 1, Key: key}, nil
 }
 
 // careerjetDate reads "Wed, 15 Nov 2025 19:13:43 GMT" (the docs also show it without the space after the comma).

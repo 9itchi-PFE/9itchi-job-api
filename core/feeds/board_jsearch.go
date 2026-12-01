@@ -13,22 +13,22 @@ const jsearchHost = "jsearch.p.rapidapi.com"
 // one query x country per run, offers of the last month. Source is the site JSearch found the offer on.
 type jsearch struct {
 	r                  *Reader
-	key                string
+	keys               boardKeys
 	queries, countries []string
 }
 
 func newJSearch(c BoardConfig, r *Reader) Board {
 	countries := supported(c.Countries, func(s string) bool { return len(s) == 2 })
-	if c.Key == "" || len(c.Queries) == 0 || len(countries) == 0 {
+	keys := boardKeys{kind: JSearch, env: c.Key, token: c.Token}
+	if !keys.set() || len(c.Queries) == 0 || len(countries) == 0 {
 		return nil
 	}
-	return &jsearch{r: r, key: c.Key, queries: c.Queries, countries: countries}
+	return &jsearch{r: r, keys: keys, queries: c.Queries, countries: countries}
 }
 
 func (b *jsearch) Fetch(ctx context.Context, cursor int) (BoardResult, error) {
 	query, country, next := rotation(b.queries, b.countries, cursor)
 	q := url.Values{"query": {query}, "country": {country}, "date_posted": {"month"}, "page": {"1"}, "num_pages": {"1"}}
-	header := http.Header{"X-RapidAPI-Key": {b.key}, "X-RapidAPI-Host": {jsearchHost}}
 	var res struct {
 		Data []struct {
 			JobTitle          string `json:"job_title"`
@@ -44,8 +44,12 @@ func (b *jsearch) Fetch(ctx context.Context, cursor int) (BoardResult, error) {
 			JobIsRemote       bool   `json:"job_is_remote"`
 		} `json:"data"`
 	}
-	if err := b.r.sendJSON(ctx, http.MethodGet, b.r.JSearchBase+"/search?"+q.Encode(), header, nil, &res); err != nil {
-		return BoardResult{Calls: 1}, err
+	key, err := b.keys.call(func(key string) error {
+		header := http.Header{"X-RapidAPI-Key": {key}, "X-RapidAPI-Host": {jsearchHost}}
+		return b.r.sendJSON(ctx, http.MethodGet, b.r.JSearchBase+"/search?"+q.Encode(), header, nil, &res)
+	})
+	if err != nil {
+		return BoardResult{Calls: called(key), Key: key}, err
 	}
 	out := make([]Posting, 0, len(res.Data))
 	for _, j := range res.Data {
@@ -61,5 +65,5 @@ func (b *jsearch) Fetch(ctx context.Context, cursor int) (BoardResult, error) {
 			Text: Text(j.JobDescription), PostedAt: parseTime(j.JobPostedAt), Remote: j.JobIsRemote,
 			Contract: j.JobEmploymentType, Source: source})
 	}
-	return BoardResult{Postings: out, Next: next, Calls: 1}, nil
+	return BoardResult{Postings: out, Next: next, Calls: 1, Key: key}, nil
 }

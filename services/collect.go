@@ -83,8 +83,8 @@ type collectService struct {
 	terms   TermSource
 	ai      OfferExtractor
 	logos   LogoQueue
-	// usage reports the paid calls of a keyed board to the admin credit tracker (nil = off).
-	usage func(provider string, amount int64)
+	// usage reports the paid calls of a keyed board to the admin credit tracker, with the key they went to (nil = off).
+	usage func(provider string, amount int64, key string)
 	now   func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
@@ -93,7 +93,7 @@ type collectService struct {
 }
 
 func NewCollectService(sources repositories.SourceRepository, jobs repositories.JobRepository, reader PostingReader, boards BoardReader, terms TermSource,
-	extractor OfferExtractor, logoQueue LogoQueue, usage func(provider string, amount int64)) CollectService {
+	extractor OfferExtractor, logoQueue LogoQueue, usage func(provider string, amount int64, key string)) CollectService {
 	return &collectService{sources: sources, jobs: jobs, reader: reader, boards: boards, terms: terms, ai: extractor, logos: logoQueue,
 		usage: usage, now: time.Now,
 		background: func(fn func(ctx context.Context)) {
@@ -285,6 +285,7 @@ func (s *collectService) RunDue(ctx context.Context) (*api.RunDueResponse, *mode
 type tally struct {
 	found, inserted, dups int
 	cursor, calls         int
+	key                   string
 }
 
 // run collects one claimed source and records the result; it never returns an error to a caller.
@@ -293,7 +294,7 @@ func (s *collectService) run(ctx context.Context, src *db.Source) {
 	res := db.RunResult{State: db.SourceOK, Found: t.found, Inserted: t.inserted, Cursor: t.cursor, Calls: t.calls}
 	// Only keyed boards count calls (free boards report 0): the tracker lists them by kind.
 	if t.calls > 0 && s.usage != nil {
-		s.usage(src.Kind, int64(t.calls))
+		s.usage(src.Kind, int64(t.calls), t.key)
 	}
 	if err != nil {
 		res.State, res.Error = db.SourceError, runError(err)
@@ -384,7 +385,7 @@ func (s *collectService) read(ctx context.Context, src *db.Source, t *tally) ([]
 		return candidates, nil
 	}
 	res, err := s.boards.Fetch(ctx, src.Kind, src.Cursor, s.studentQueries(ctx))
-	t.calls = res.Calls
+	t.calls, t.key = res.Calls, res.Key
 	if err != nil {
 		return nil, err
 	}

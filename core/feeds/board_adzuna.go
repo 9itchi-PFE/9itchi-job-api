@@ -15,22 +15,22 @@ var adzunaCountries = []string{"at", "au", "be", "br", "ca", "ch", "de", "es", "
 // country per run. Descriptions are snippets.
 type adzuna struct {
 	r                  *Reader
-	id, key            string
+	id                 string
+	keys               boardKeys
 	queries, countries []string
 }
 
 func newAdzuna(c BoardConfig, r *Reader) Board {
 	countries := supported(c.Countries, func(s string) bool { return slices.Contains(adzunaCountries, s) })
-	if c.Key == "" || c.ID == "" || len(c.Queries) == 0 || len(countries) == 0 {
+	keys := boardKeys{kind: Adzuna, env: c.Key, token: c.Token}
+	if !keys.set() || c.ID == "" || len(c.Queries) == 0 || len(countries) == 0 {
 		return nil
 	}
-	return &adzuna{r: r, id: c.ID, key: c.Key, queries: c.Queries, countries: countries}
+	return &adzuna{r: r, id: c.ID, keys: keys, queries: c.Queries, countries: countries}
 }
 
 func (b *adzuna) Fetch(ctx context.Context, cursor int) (BoardResult, error) {
 	query, country, next := rotation(b.queries, b.countries, cursor)
-	q := url.Values{"app_id": {b.id}, "app_key": {b.key}, "what": {query}, "results_per_page": {"50"},
-		"max_days_old": {"30"}, "content-type": {"application/json"}}
 	var res struct {
 		Results []struct {
 			Title       string `json:"title"`
@@ -47,9 +47,14 @@ func (b *adzuna) Fetch(ctx context.Context, cursor int) (BoardResult, error) {
 			ContractTime string `json:"contract_time"`
 		} `json:"results"`
 	}
-	raw := fmt.Sprintf("%s/v1/api/jobs/%s/search/1?%s", b.r.AdzunaBase, country, q.Encode())
-	if err := b.r.getJSON(ctx, raw, &res); err != nil {
-		return BoardResult{Calls: 1}, err
+	key, err := b.keys.call(func(key string) error {
+		q := url.Values{"app_id": {b.id}, "app_key": {key}, "what": {query}, "results_per_page": {"50"},
+			"max_days_old": {"30"}, "content-type": {"application/json"}}
+		raw := fmt.Sprintf("%s/v1/api/jobs/%s/search/1?%s", b.r.AdzunaBase, country, q.Encode())
+		return b.r.getJSON(ctx, raw, &res)
+	})
+	if err != nil {
+		return BoardResult{Calls: called(key), Key: key}, err
 	}
 	out := make([]Posting, 0, len(res.Results))
 	for _, j := range res.Results {
@@ -57,5 +62,5 @@ func (b *adzuna) Fetch(ctx context.Context, cursor int) (BoardResult, error) {
 			URL: j.RedirectURL, Text: Text(j.Description), PostedAt: parseTime(j.Created),
 			Contract: join(", ", j.ContractType, j.ContractTime), Source: "Adzuna"})
 	}
-	return BoardResult{Postings: out, Next: next, Calls: 1}, nil
+	return BoardResult{Postings: out, Next: next, Calls: 1, Key: key}, nil
 }

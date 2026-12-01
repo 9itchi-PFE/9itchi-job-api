@@ -78,7 +78,7 @@ func TestJSearch(t *testing.T) {
 	assert.Equal(t, "jsearch.p.rapidapi.com", got.Header.Get("X-RapidAPI-Host"))
 	q := got.URL.Query()
 	assert.Equal(t, []string{"stage", "fr", "month"}, []string{q.Get("query"), q.Get("country"), q.Get("date_posted")})
-	assert.Equal(t, BoardResult{Next: 0, Calls: 1, Postings: []Posting{
+	assert.Equal(t, BoardResult{Next: 0, Calls: 1, Key: "rapid-key", Postings: []Posting{
 		{Title: "Stage - Ingénieur DevOps", Company: "Gamma", Location: "Paris, France", URL: "https://www.linkedin.com/jobs/view/123",
 			Text: "Vous rejoindrez l'équipe infrastructure.\nKubernetes, Terraform.", PostedAt: day("2026-11-20T00:00:00Z"),
 			Contract: "Intern", Source: "LinkedIn"},
