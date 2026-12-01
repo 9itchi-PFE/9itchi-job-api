@@ -32,11 +32,12 @@ var BoardKinds = []string{Tanitjobs, Keejob, RemoteOK, Remotive, Himalayas, Jobi
 func IsBoard(kind string) bool { return slices.Contains(BoardKinds, kind) }
 
 // BoardResult is one run of a board: the postings read, the cursor to start from next time (0 starts over) and the
-// paid API calls made (counted against the source's monthly cap).
+// paid API calls made (counted against the source's monthly cap) with the key they went to (never logged).
 type BoardResult struct {
 	Postings []Posting
 	Next     int
 	Calls    int
+	Key      string
 }
 
 // Board reads one page of a job board or aggregator, from cursor (a page, or a query x country index).
@@ -45,13 +46,16 @@ type Board interface {
 }
 
 // BoardConfig is what a board needs: its key and account id (keyed aggregators), and the queries and countries searched.
+// Key may be a comma separated list; Token, when set, gives the keys an admin set (read on every run, they win over Key).
 type BoardConfig struct {
 	Key, ID   string
+	Token     func() string
 	Queries   []string
 	Countries []string
 }
 
-// Boards builds a board by kind. A keyed board returns nil (an untyped nil Board) when its key is empty: it is disabled.
+// Boards builds a board by kind. A keyed board returns nil (an untyped nil Board) when it has neither key nor Token: it
+// is disabled.
 // A new board is one file and one entry here.
 var Boards = map[string]func(BoardConfig, *Reader) Board{
 	Adzuna:     newAdzuna,
@@ -103,8 +107,12 @@ func NewBoardSet(configs map[string]BoardConfig, r *Reader) *BoardSet {
 }
 
 // Enabled tells whether a board of this kind can run.
+// A keyed board counts only while it has a key (an admin may add or remove one at any time).
 func (s *BoardSet) Enabled(kind string) bool {
-	_, ok := s.boards[kind]
+	b, ok := s.boards[kind]
+	if k, keyed := b.(interface{ HasKey() bool }); ok && keyed {
+		return k.HasKey()
+	}
 	return ok
 }
 

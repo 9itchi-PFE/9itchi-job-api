@@ -54,7 +54,9 @@ var ErrBadURL = errors.New("careers URL must be an http(s) address")
 
 // ErrAuth matches a response refusing the key or the access (401, 402, 403); ErrRateLimited matches a 429.
 var (
-	ErrAuth        = errors.New("access refused")
+	ErrAuth = errors.New("access refused")
+	// ErrNoKey is a keyed board with no key at this moment: a plain error for the breaker, never a refused key.
+	ErrNoKey       = errors.New("no API key")
 	ErrRateLimited = errors.New("rate limit reached")
 )
 
