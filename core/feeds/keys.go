@@ -87,13 +87,13 @@ func (k boardKeys) set() bool { return k.token != nil || len(splitKeys(k.env)) >
 // of running it into a refusal and a 24 h pause.
 func (k boardKeys) HasKey() bool { return len(k.list()) > 0 }
 
+// list is the keys an admin set and the env keys, pooled (each once), so every key takes its turn.
 func (k boardKeys) list() []string {
+	token := ""
 	if k.token != nil {
-		if keys := splitKeys(k.token()); len(keys) > 0 {
-			return keys
-		}
+		token = k.token()
 	}
-	return splitKeys(k.env)
+	return splitKeys(token + "," + k.env)
 }
 
 // call runs one paid call with the keys: a refused answer (ErrAuth, ErrRateLimited) rests that key and the next is
