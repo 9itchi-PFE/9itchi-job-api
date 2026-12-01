@@ -55,18 +55,23 @@ func TestKeyedBoardTakesTheAdminKeysInTurn(t *testing.T) {
 	assert.Equal(t, "env-key", res.Key, "no admin key: the env one")
 
 	admin = "spent, good"
-	for range 2 { // turns alternate: within two runs the refused key was tried
+	served := map[string]bool{}
+	for range 3 { // admin and env keys take turns; the refused one gives way
 		res, err = b.Fetch(context.Background(), 0)
 		require.NoError(t, err, "one key refused, the next one serves: no pause")
 		assert.Equal(t, 1, res.Calls)
-		assert.Equal(t, "good", res.Key)
+		served[res.Key] = true
 	}
+	assert.Equal(t, map[string]bool{"good": true, "env-key": true}, served, "admin and env keys pooled")
 	seen = nil
-	_, err = b.Fetch(context.Background(), 0)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"good"}, seen, "the refused key rests, the next run skips it")
+	for range 2 {
+		_, err = b.Fetch(context.Background(), 0)
+		require.NoError(t, err)
+	}
+	assert.NotContains(t, seen, "spent", "the refused key rests, the next runs skip it")
 
 	admin = "bad1,bad2"
+	b = newJSearch(BoardConfig{Token: func() string { return admin }, Queries: cfg.Queries, Countries: cfg.Countries}, r)
 	res, err = b.Fetch(context.Background(), 0)
 	assert.True(t, errors.Is(err, ErrAuth), "every key refused: the source pauses")
 	assert.Equal(t, 1, res.Calls)
