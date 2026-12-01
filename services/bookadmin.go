@@ -127,7 +127,7 @@ func (s *bookAdminService) List(ctx context.Context, q api.AdminBookListQuery) (
 			size = q.PageSize
 		}
 	}
-	rows, total, err := s.books.AdminList(ctx, q.Status, size, (page-1)*size)
+	rows, total, err := s.books.AdminList(ctx, q.Status, strings.Join(strings.Fields(q.Q), " "), size, (page-1)*size)
 	if err != nil {
 		return nil, internalError("list admin books", err)
 	}

@@ -81,6 +81,7 @@ func (s *reviewService) List(ctx context.Context, q api.ReviewQuery) (*api.Revie
 	}
 	f := s.tabFilter(tab)
 	f.SourceID, f.Origin = strings.ToLower(q.SourceID), q.Origin
+	f.Contains = strings.Join(strings.Fields(q.Q), " ")
 	f.Limit, f.Offset = size, (page-1)*size
 	rows, total, err := s.jobs.Search(ctx, f)
 	if err != nil {
@@ -93,7 +94,7 @@ func (s *reviewService) List(ctx context.Context, q api.ReviewQuery) (*api.Revie
 			continue
 		}
 		c := s.tabFilter(t)
-		c.SourceID, c.Origin = f.SourceID, f.Origin
+		c.SourceID, c.Origin, c.Contains = f.SourceID, f.Origin, f.Contains
 		if _, counts[t], err = s.jobs.Search(ctx, c); err != nil {
 			return nil, internalError("review counts", err)
 		}

@@ -73,6 +73,8 @@ type ReviewQuery struct {
 	// SourceID and Origin narrow the list (and the badges) to one collected source or one origin.
 	SourceID string `form:"source_id" binding:"omitempty,uuid"`
 	Origin   string `form:"origin" binding:"omitempty,oneof=feed site link book board"`
+	// Q keeps offers whose title or company contains it (case and accents aside); the tab counts follow it.
+	Q        string `form:"q" binding:"max=100"`
 	Page     int    `form:"page" binding:"omitempty,min=1"`
 	PageSize int    `form:"page_size" binding:"omitempty,min=1,max=100"`
 }

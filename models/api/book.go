@@ -124,7 +124,9 @@ type AdminBookListResponse struct {
 // AdminBookListQuery is the query string of GET /admin/books. Without page, every book comes back on one page
 // (importbooks reads them all); with it, page_size books (20 by default).
 type AdminBookListQuery struct {
-	Status   string `form:"status" binding:"omitempty,oneof=importing draft failed published archived"`
+	Status string `form:"status" binding:"omitempty,oneof=importing draft failed published archived"`
+	// Q keeps books whose company, title or file name contains it (case and accents aside); counts stay global.
+	Q        string `form:"q" binding:"max=100"`
 	Page     int    `form:"page" binding:"omitempty,min=1"`
 	PageSize int    `form:"page_size" binding:"omitempty,min=1,max=100"`
 }

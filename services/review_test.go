@@ -61,6 +61,13 @@ func TestReviewList(t *testing.T) {
 		assert.Equal(t, db.OriginBoard, f.Origin)
 	}
 
+	jobs.Filters = nil
+	_, apiErr = newReview(jobs, &fakeExtractor{}).List(context.Background(), api.ReviewQuery{Q: "  carthage   cloud "})
+	require.Nil(t, apiErr)
+	for _, f := range jobs.Filters {
+		assert.Equal(t, "carthage cloud", f.Contains, "the list and its badges follow the search")
+	}
+
 	jobs.SearchFn = func(context.Context, db.JobFilter) ([]*db.JobSummary, int, error) { return nil, 0, errors.New("down") }
 	_, apiErr = newReview(jobs, &fakeExtractor{}).List(context.Background(), api.ReviewQuery{})
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)

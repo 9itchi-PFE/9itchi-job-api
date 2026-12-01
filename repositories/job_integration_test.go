@@ -82,6 +82,16 @@ func TestSearchFiltersAndSnippet(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 
+	// The team's search: part of a title or company, case and accents aside.
+	rows, _, err = repo.Search(ctx, db.JobFilter{Contains: "STAGE DÀ", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "Stage Data", rows[0].Title)
+	rows, _, err = repo.Search(ctx, db.JobFilter{Contains: "gam", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "Ops", rows[0].Title)
+
 	// wildcard chars are literal
 	rows, _, err = repo.Search(ctx, db.JobFilter{Location: "%", Limit: 10})
 	require.NoError(t, err)
