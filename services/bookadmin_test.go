@@ -263,8 +263,9 @@ func TestGetAdminBook(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
 
 	var asked [3]any
-	e.books.AdminListFn = func(_ context.Context, status string, limit, offset int) ([]*db.AdminBook, int, error) {
-		asked = [3]any{status, limit, offset}
+	var searched string
+	e.books.AdminListFn = func(_ context.Context, status, search string, limit, offset int) ([]*db.AdminBook, int, error) {
+		asked, searched = [3]any{status, limit, offset}, search
 		return []*db.AdminBook{{Book: db.Book{ID: bookID, Status: db.BookImporting}}, nil}, 41, nil
 	}
 	counts := map[string]int{"published": 40, "importing": 1}
@@ -285,11 +286,14 @@ func TestGetAdminBook(t *testing.T) {
 	_, apiErr = e.svc.List(ctx, api.AdminBookListQuery{Page: 2, PageSize: 50})
 	require.Nil(t, apiErr)
 	assert.Equal(t, [3]any{"", 50, 50}, asked)
+	_, apiErr = e.svc.List(ctx, api.AdminBookListQuery{Page: 1, Q: "  Société   Générale "})
+	require.Nil(t, apiErr)
+	assert.Equal(t, "Société Générale", searched, "the search is trimmed, its spaces folded")
 
 	e.books.AdminCountsFn = func(context.Context) (map[string]int, error) { return nil, errors.New("db down") }
 	_, apiErr = e.svc.List(ctx, api.AdminBookListQuery{})
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
-	e.books.AdminListFn = func(context.Context, string, int, int) ([]*db.AdminBook, int, error) {
+	e.books.AdminListFn = func(context.Context, string, string, int, int) ([]*db.AdminBook, int, error) {
 		return nil, 0, errors.New("db down")
 	}
 	_, apiErr = e.svc.List(ctx, api.AdminBookListQuery{})

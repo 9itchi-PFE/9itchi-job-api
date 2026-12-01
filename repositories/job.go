@@ -96,6 +96,12 @@ func (q *query) where() string {
 	return " WHERE " + strings.Join(q.conds, " AND ")
 }
 
+// folded is a SQL expression in lower case without the accents of French and Arabic-transliterated names, so an admin
+// search for « societe » finds « Société » (no unaccent extension needed).
+func folded(expr string) string {
+	return "translate(lower(" + expr + "), 'àâäáãéèêëíìîïóòôöõúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')"
+}
+
 // filterJobs turns a filter into conditions on table jobs. It returns the placeholder of the text query ("" when none).
 func filterJobs(q *query, f db.JobFilter) string {
 	qParam := ""
@@ -103,6 +109,10 @@ func filterJobs(q *query, f db.JobFilter) string {
 		// Words of the title, company or description, or a skill named exactly (« React », « C++ »).
 		qParam = q.arg(f.Query)
 		q.conds = append(q.conds, "(search @@ websearch_to_tsquery('simple', "+qParam+") OR EXISTS (SELECT 1 FROM unnest(skills) sk WHERE lower(sk) = lower("+qParam+")))")
+	}
+	if f.Contains != "" {
+		like := folded("'%' || " + q.arg(likeEscaper.Replace(f.Contains)) + " || '%'")
+		q.conds = append(q.conds, "("+folded("title")+" LIKE "+like+" OR "+folded("company")+" LIKE "+like+")")
 	}
 	if f.Location != "" {
 		q.conds = append(q.conds, "location ILIKE '%' || "+q.arg(likeEscaper.Replace(f.Location))+" || '%'")

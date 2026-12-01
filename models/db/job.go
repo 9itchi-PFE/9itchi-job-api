@@ -95,7 +95,9 @@ const (
 
 // JobFilter holds validated search criteria for the repository.
 type JobFilter struct {
-	Query        string
+	Query string
+	// Contains keeps offers whose title or company contains it, case and accents aside (admin search).
+	Contains     string
 	Location     string
 	ContractType string
 	PostedAfter  *time.Time

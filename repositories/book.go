@@ -23,7 +23,7 @@ type BookRepository interface {
 
 	// AdminList returns one page of the books in status (every status when ""), newest first, with its file's name
 	// and how its topics stand, plus how many books match. Never the PDF.
-	AdminList(ctx context.Context, status string, limit, offset int) ([]*db.AdminBook, int, error)
+	AdminList(ctx context.Context, status, search string, limit, offset int) ([]*db.AdminBook, int, error)
 	// AdminCounts counts the books in each status.
 	AdminCounts(ctx context.Context) (map[string]int, error)
 	// AdminGet is one row of AdminList (ErrNotFound if unknown).
@@ -185,15 +185,21 @@ func adminBooks(tail string) string {
 FROM pfe_books b LEFT JOIN pfe_book_files f ON f.book_id = b.id` + tail
 }
 
-func (r *bookRepository) AdminList(ctx context.Context, status string, limit, offset int) ([]*db.AdminBook, int, error) {
+func (r *bookRepository) AdminList(ctx context.Context, status, search string, limit, offset int) ([]*db.AdminBook, int, error) {
 	ctx, cancel := QueryTimeout(ctx)
 	defer cancel()
+	// search: company, title or file name containing it, case and accents aside ("" = every book).
+	like := folded("'%' || $2 || '%'")
+	where := ` WHERE ($1 = '' OR b.status = $1) AND ($2 = '' OR ` + folded("b.company") + ` LIKE ` + like + ` OR ` + folded("b.title") +
+		` LIKE ` + like + ` OR ` + folded("coalesce(f.filename, '')") + ` LIKE ` + like + `)`
+	term := likeEscaper.Replace(search)
 	var total int
-	if err := r.store.Conn(ctx).QueryRow(ctx, `SELECT count(*) FROM pfe_books WHERE $1 = '' OR status = $1`, status).Scan(&total); err != nil {
+	if err := r.store.Conn(ctx).QueryRow(ctx, `SELECT count(*) FROM pfe_books b LEFT JOIN pfe_book_files f ON f.book_id = b.id`+where,
+		status, term).Scan(&total); err != nil {
 		return nil, 0, MapError(err)
 	}
-	rows, err := r.store.Conn(ctx).Query(ctx, adminBooks(` WHERE $1 = '' OR b.status = $1 ORDER BY b.created_at DESC, b.id LIMIT $2 OFFSET $3`),
-		status, limit, offset)
+	rows, err := r.store.Conn(ctx).Query(ctx, adminBooks(where+` ORDER BY b.created_at DESC, b.id LIMIT $3 OFFSET $4`),
+		status, term, limit, offset)
 	if err != nil {
 		return nil, 0, MapError(err)
 	}
