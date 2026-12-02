@@ -83,6 +83,18 @@ func RunSource(svc services.CollectService) gin.HandlerFunc {
 	}
 }
 
+// RunAllSources: POST /admin/sources/run-all (admin) « Tout lancer »: every enabled source starts in the background (202).
+func RunAllSources(svc services.CollectService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		res, apiErr := svc.RunAll(c.Request.Context())
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusAccepted, res)
+	}
+}
+
 // RunDueSources: POST /internal/sources/run-due (internal, schedule-api) start the sources that are due.
 func RunDueSources(svc services.CollectService) gin.HandlerFunc {
 	return func(c *gin.Context) {

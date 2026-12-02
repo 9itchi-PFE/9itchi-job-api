@@ -55,9 +55,11 @@ type SourcesResponse struct {
 	Items []SourceResponse `json:"items"`
 }
 
-// RunDueResponse is POST /internal/sources/run-due: how many sources started.
+// RunDueResponse is POST /internal/sources/run-due and /admin/sources/run-all: how many sources started, and how many
+// were left out (run-all: paused, at their cap, already running, or a board without its key).
 type RunDueResponse struct {
 	Started int `json:"started"`
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // ImportPostRequest is POST /admin/jobs/import: a LinkedIn post (or any offer text) pasted by an admin, and its link.
