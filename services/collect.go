@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,10 @@ const (
 	maxPause = 24 * time.Hour
 	// maxStudentTerms bounds the students' topics and skills added to the board queries (paid calls per term).
 	maxStudentTerms = 10
+	// parallelSites bounds the careers pages read at the same time (each is another company's host).
+	parallelSites = 4
+	// parallelExtract bounds the offers sent to ai-api at the same time.
+	parallelExtract = 4
 )
 
 // internshipRe spots an internship in a title or the start of a text, before any AI call.
@@ -71,6 +76,8 @@ type CollectService interface {
 	DeleteSource(ctx context.Context, id string) *models.ApiError
 	// POST /admin/sources/:id/run: start a run now (in the background); 409 when it is already running
 	RunSource(ctx context.Context, id string) (*api.SourceResponse, *models.ApiError)
+	// POST /admin/sources/run-all: start every enabled source now (not paused, not at its cap), in batch
+	RunAll(ctx context.Context) (*api.RunDueResponse, *models.ApiError)
 	// POST /internal/sources/run-due: start every source whose last run is older than its frequency
 	RunDue(ctx context.Context) (*api.RunDueResponse, *models.ApiError)
 }
@@ -88,14 +95,14 @@ type collectService struct {
 	now   func() time.Time
 	// background runs work after the request returns (tests run it inline).
 	background func(func(ctx context.Context))
-	// extractMu sends one source's offers to ai-api at a time, even when boards are read in parallel.
-	extractMu sync.Mutex
+	// aiSlots bounds the offers read by ai-api at the same time, across every source running here.
+	aiSlots chan struct{}
 }
 
 func NewCollectService(sources repositories.SourceRepository, jobs repositories.JobRepository, reader PostingReader, boards BoardReader, terms TermSource,
 	extractor OfferExtractor, logoQueue LogoQueue, usage func(provider string, amount int64, key string)) CollectService {
 	return &collectService{sources: sources, jobs: jobs, reader: reader, boards: boards, terms: terms, ai: extractor, logos: logoQueue,
-		usage: usage, now: time.Now,
+		usage: usage, now: time.Now, aiSlots: make(chan struct{}, parallelExtract),
 		background: func(fn func(ctx context.Context)) {
 			go fn(context.Background())
 		}}
@@ -241,8 +248,36 @@ func (s *collectService) RunDue(ctx context.Context) (*api.RunDueResponse, *mode
 	if err != nil {
 		return nil, internalError("due sources", err)
 	}
+	return s.start(ctx, due)
+}
+
+// RunAll starts every enabled source now, due or not. A source that is paused, at its monthly cap, running, or a
+// board without its key is skipped (it would only fail or spend); the count says how many.
+func (s *collectService) RunAll(ctx context.Context) (*api.RunDueResponse, *models.ApiError) {
+	all, err := s.sources.List(ctx)
+	if err != nil {
+		return nil, internalError("list sources", err)
+	}
+	now := s.now().UTC()
+	month := now.Format("2006-01")
+	runnable := make([]*db.Source, 0, len(all))
+	for _, src := range all {
+		capped := src != nil && src.MonthlyCap > 0 && src.CallsMonth != nil && src.CallsMonth.UTC().Format("2006-01") == month && src.CallsUsed >= src.MonthlyCap
+		if src != nil && src.Enabled && !capped && (src.BlockedUntil == nil || !src.BlockedUntil.After(now)) {
+			runnable = append(runnable, src)
+		}
+	}
+	res, apiErr := s.start(ctx, runnable)
+	if apiErr == nil {
+		res.Skipped = len(all) - res.Started
+	}
+	return res, apiErr
+}
+
+// start claims the given sources and runs them in the background: boards (other hosts) and careers pages a few at a time.
+func (s *collectService) start(ctx context.Context, list []*db.Source) (*api.RunDueResponse, *models.ApiError) {
 	sites, boards := []*db.Source{}, []*db.Source{}
-	for _, src := range due {
+	for _, src := range list {
 		if src == nil || (feeds.IsBoard(src.Kind) && !s.boards.Enabled(src.Kind)) {
 			continue
 		}
@@ -260,20 +295,21 @@ func (s *collectService) RunDue(ctx context.Context) (*api.RunDueResponse, *mode
 	}
 	if len(sites)+len(boards) > 0 {
 		s.background(func(bg context.Context) {
-			// Boards are separate hosts: a few are read at once. Careers sites, one after another, are read gently.
 			var wg sync.WaitGroup
-			slots := make(chan struct{}, parallelBoards)
-			for _, src := range boards {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					slots <- struct{}{}
-					defer func() { <-slots }()
-					s.run(bg, src)
-				}()
-			}
-			for _, src := range sites {
-				s.run(bg, src)
+			for _, group := range []struct {
+				list  []*db.Source
+				width int
+			}{{boards, parallelBoards}, {sites, parallelSites}} {
+				slots := make(chan struct{}, group.width)
+				for _, src := range group.list {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						slots <- struct{}{}
+						defer func() { <-slots }()
+						s.run(bg, src)
+					}()
+				}
 			}
 			wg.Wait()
 		})
@@ -360,8 +396,6 @@ func (s *collectService) collect(ctx context.Context, src *db.Source) (tally, er
 	if err != nil {
 		return t, err
 	}
-	s.extractMu.Lock()
-	defer s.extractMu.Unlock()
 	storeCtx, cancel := context.WithTimeout(ctx, runTimeout)
 	defer cancel()
 	return t, s.store(storeCtx, src, candidates, &t)
@@ -399,9 +433,29 @@ func (s *collectService) read(ctx context.Context, src *db.Source, t *tally) ([]
 	return candidates, nil
 }
 
-// store sends the new candidates to ai-api and keeps the PFE offers for review.
+// pendingOffer is a candidate chosen for ai-api, with the fields the source decides.
+type pendingOffer struct {
+	p               feeds.Posting
+	company, source string
+	item            api.IngestJobItem
+	offer           *ai.Offer
+	aiErr           error
+}
+
+// internshipFirst moves the postings that name an internship ahead of the other engineering jobs (stable), so the
+// cap on AI reads is spent on internships first.
+func internshipFirst(c []feeds.Posting) {
+	named := func(p feeds.Posting) bool {
+		return boardInternRe.MatchString(p.Title+" "+p.Contract) || internshipRe.MatchString(p.Title)
+	}
+	sort.SliceStable(c, func(i, j int) bool { return named(c[i]) && !named(c[j]) })
+}
+
+// store sends the new candidates to ai-api and keeps the PFE offers for review. The offers are chosen one after the
+// other (known or duplicate ones are dropped first), read by ai-api a few at a time, then stored in order.
 func (s *collectService) store(ctx context.Context, src *db.Source, candidates []feeds.Posting, t *tally) error {
 	board := feeds.IsBoard(src.Kind)
+	internshipFirst(candidates)
 	urls := make([]string, 0, len(candidates))
 	for _, p := range candidates {
 		urls = append(urls, p.URL)
@@ -415,7 +469,7 @@ func (s *collectService) store(ctx context.Context, src *db.Source, candidates [
 		limit, origin = maxBoardExtract, db.OriginBoard
 	}
 	today := s.now().UTC().Format("2006-01-02")
-	extracted := 0
+	var chosen []*pendingOffer
 	for _, p := range candidates {
 		if known[p.URL] {
 			t.dups++
@@ -437,10 +491,9 @@ func (s *collectService) store(ctx context.Context, src *db.Source, candidates [
 				continue
 			}
 		}
-		if extracted >= limit {
+		if len(chosen) >= limit {
 			break
 		}
-		extracted++
 		item := api.IngestJobItem{Title: p.Title, Company: company, Location: p.Location, ContractType: contractOf(p.Title + " " + p.Contract), SourceURL: p.URL,
 			Description: p.Text}
 		if p.PostedAt != nil {
@@ -449,8 +502,27 @@ func (s *collectService) store(ctx context.Context, src *db.Source, candidates [
 		if p.Remote {
 			item.WorkMode = "remote"
 		}
-		offer, aiErr := s.ai.ExtractOffer(ctx, ai.ExtractRequest{Text: p.Title + "\n\n" + p.Text, Title: p.Title, Company: firstOf(p.Company, company), Location: p.Location,
-			Today: today})
+		chosen = append(chosen, &pendingOffer{p: p, company: company, source: source, item: item})
+	}
+	var wg sync.WaitGroup
+	for _, c := range chosen {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case s.aiSlots <- struct{}{}:
+				defer func() { <-s.aiSlots }()
+			case <-ctx.Done():
+				c.aiErr = ctx.Err()
+				return
+			}
+			c.offer, c.aiErr = s.ai.ExtractOffer(ctx, ai.ExtractRequest{Text: c.p.Title + "\n\n" + c.p.Text, Title: c.p.Title, Company: firstOf(c.p.Company, c.company),
+				Location: c.p.Location, Today: today})
+		}()
+	}
+	wg.Wait()
+	for _, c := range chosen {
+		p, item, offer, aiErr := c.p, c.item, c.offer, c.aiErr
 		switch {
 		case aiErr == nil && !offer.IsPFE && !wanted(p.Title+" "+p.Contract):
 			continue
@@ -461,7 +533,7 @@ func (s *collectService) store(ctx context.Context, src *db.Source, candidates [
 		default:
 			utils.Logger.Logger.Warnw("extract offer", "source", src.ID, "error", aiErr)
 		}
-		job, reason := buildJob(source, item, s.now())
+		job, reason := buildJob(c.source, item, s.now())
 		if job == nil {
 			utils.Logger.Logger.Infow("collected offer rejected", "source", src.ID, "reason", reason)
 			continue

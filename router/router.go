@@ -59,6 +59,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 	{
 		adminGroup.GET("/sources", handlers.ListSources(services.Collect))
 		adminGroup.POST("/sources", handlers.CreateSource(services.Collect))
+		adminGroup.POST("/sources/run-all", handlers.RunAllSources(services.Collect))
 		adminGroup.PATCH("/sources/:id", handlers.UpdateSource(services.Collect))
 		adminGroup.DELETE("/sources/:id", handlers.DeleteSource(services.Collect))
 		adminGroup.POST("/sources/:id/run", handlers.RunSource(services.Collect))

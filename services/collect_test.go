@@ -26,9 +26,12 @@ type fakeReader struct {
 	postings []feeds.Posting
 	err      error
 	got      []string
+	mu       sync.Mutex
 }
 
 func (f *fakeReader) Read(_ context.Context, kind, board, careersURL string, places []string) ([]feeds.Posting, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.got = append([]string{kind, board, careersURL}, places...)
 	return f.postings, f.err
 }
@@ -37,12 +40,15 @@ type fakeExtractor struct {
 	offers map[string]*ai.Offer
 	err    error
 	calls  []ai.ExtractRequest
+	mu     sync.Mutex
 	// hook runs at each call (nil: nothing).
 	hook func()
 }
 
 func (f *fakeExtractor) ExtractOffer(_ context.Context, req ai.ExtractRequest) (*ai.Offer, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, req)
+	f.mu.Unlock()
 	if f.hook != nil {
 		f.hook()
 	}
@@ -73,7 +79,7 @@ func (f *fakeBoards) Fetch(ctx context.Context, kind string, cursor int, extra [
 func (f *fakeBoards) Enabled(kind string) bool { return f.EnabledFn == nil || f.EnabledFn(kind) }
 
 func newCollect(src *mocks.SourceRepository, jobs *mocks.JobRepository, r *fakeReader, x *fakeExtractor) *collectService {
-	return &collectService{sources: src, jobs: jobs, reader: r, boards: &fakeBoards{}, ai: x, now: func() time.Time { return fixedNow },
+	return &collectService{sources: src, jobs: jobs, reader: r, boards: &fakeBoards{}, ai: x, now: func() time.Time { return fixedNow }, aiSlots: make(chan struct{}, 4),
 		background: func(fn func(context.Context)) { fn(context.Background()) }}
 }
 
@@ -293,4 +299,33 @@ func TestCleanupRecordsARun(t *testing.T) {
 	require.Nil(t, apiErr)
 	require.Len(t, runs.Runs, 1)
 	assert.Equal(t, db.Run{Kind: "cleanup", Removed: 21}, runs.Runs[0])
+}
+
+func TestRunAll(t *testing.T) {
+	ok, off, paused, capped := *medius, *medius, *medius, *medius
+	ok.ID, off.ID, paused.ID, capped.ID = "aaaaaaaa-0000-4000-8000-000000000001", "aaaaaaaa-0000-4000-8000-000000000002",
+		"aaaaaaaa-0000-4000-8000-000000000003", "aaaaaaaa-0000-4000-8000-000000000004"
+	ok.Enabled, paused.Enabled, capped.Enabled, off.Enabled = true, true, true, false
+	until := fixedNow.Add(time.Hour)
+	paused.BlockedUntil = &until
+	month := fixedNow
+	capped.MonthlyCap, capped.CallsUsed, capped.CallsMonth = 10, 10, &month
+	sources := &mocks.SourceRepository{
+		ListFn: func(context.Context) ([]*db.Source, error) {
+			return []*db.Source{&ok, &off, &paused, &capped, nil}, nil
+		},
+		ClaimFn: func(context.Context, string) (bool, error) { return true, nil },
+	}
+	res, apiErr := newCollect(sources, &mocks.JobRepository{}, &fakeReader{}, &fakeExtractor{}).RunAll(context.Background())
+	require.Nil(t, apiErr)
+	assert.Equal(t, 1, res.Started)
+	assert.Equal(t, 4, res.Skipped)
+	require.Len(t, sources.Finished, 1)
+	assert.Equal(t, ok.ID, sources.Finished[0].ID)
+}
+
+func TestInternshipFirst(t *testing.T) {
+	c := []feeds.Posting{{Title: "Backend Engineer"}, {Title: "Stage PFE Go"}, {Title: "Data Engineer"}, {Title: "Software Engineering Intern"}}
+	internshipFirst(c)
+	assert.Equal(t, []string{"Stage PFE Go", "Software Engineering Intern", "Backend Engineer", "Data Engineer"}, []string{c[0].Title, c[1].Title, c[2].Title, c[3].Title})
 }
