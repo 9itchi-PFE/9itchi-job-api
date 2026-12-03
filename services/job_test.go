@@ -230,6 +230,7 @@ func TestPublicJob(t *testing.T) {
 	assert.Equal(t, "PFE book 2027", res.BookTitle)
 	assert.Equal(t, &bookID, res.BookID)
 	assert.Equal(t, fixedNow, res.PostedAt, "the date search engines show")
+	assert.Equal(t, "TN", res.CountryCode, "Sfax is in Tunisia")
 
 	res, apiErr = svc(job("", &past, nil), nil).PublicJob(context.Background(), id)
 	require.Nil(t, apiErr)

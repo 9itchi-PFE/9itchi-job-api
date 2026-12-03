@@ -105,7 +105,10 @@ type PublicJobResponse struct {
 	Location string `json:"location"`
 	// City is the city students pick offers by (services.cityOf): a governorate seat, « Télétravail », « À l'étranger »
 	// or "".
-	City           string   `json:"city"`
+	City string `json:"city"`
+	// CountryCode is the ISO 3166-1 alpha-2 code of the country its location names (services.countryCodeOf), "" when
+	// unknown or remote: the country search engines read in its structured data.
+	CountryCode    string   `json:"country_code"`
 	ContractType   string   `json:"contract_type"`
 	Source         string   `json:"source"`
 	Description    string   `json:"description"`
