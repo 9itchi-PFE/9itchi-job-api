@@ -137,6 +137,19 @@ func TestCountryNameOf(t *testing.T) {
 	}
 }
 
+func TestCountryCodeOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"Sfax, Tunisie": "TN", "La Marsa": "TN", "Paris": "FR", "Toronto, Canada": "CA", "Dubai": "AE",
+		"Télétravail": "", "Europe": "", "": "",
+	} {
+		assert.Equal(t, want, countryCodeOf(in), in)
+	}
+	// Every country countryNameOf can name has its code.
+	for _, name := range countryNames {
+		assert.NotEmpty(t, countryCodes[name], name)
+	}
+}
+
 func TestPublicOffersPagesData(t *testing.T) {
 	book, other := "b-1", "b-2"
 	d1, d2 := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)

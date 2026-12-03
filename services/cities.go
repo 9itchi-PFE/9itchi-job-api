@@ -136,6 +136,20 @@ var countryNames = map[string]string{
 // countryTunisia is the country of an offer in Tunisia.
 const countryTunisia = "Tunisie"
 
+// countryCodes is the ISO 3166-1 alpha-2 code of each country countryNameOf names, for the offers' structured data.
+var countryCodes = map[string]string{
+	countryTunisia: "TN", "France": "FR", "États-Unis": "US", "Canada": "CA", "Royaume-Uni": "GB", "Allemagne": "DE",
+	"Espagne": "ES", "Portugal": "PT", "Italie": "IT", "Irlande": "IE", "Pays-Bas": "NL", "Belgique": "BE",
+	"Suisse": "CH", "Suède": "SE", "Pologne": "PL", "Finlande": "FI", "Israël": "IL", "Inde": "IN", "Brésil": "BR",
+	"Malaisie": "MY", "Singapour": "SG", "Hong Kong": "HK", "Maroc": "MA", "Algérie": "DZ", "Qatar": "QA",
+	"Émirats arabes unis": "AE", "Arabie saoudite": "SA",
+}
+
+// countryCodeOf is the ISO code of the country an offer's location names (countryNameOf), "" when none is known.
+func countryCodeOf(location string) string {
+	return countryCodes[countryNameOf(location)]
+}
+
 // countryNameOf is the country an offer's location names: « Tunisie » for a Tunisian place (or the word Tunisia), else
 // the country of the first place abroad it knows, else "" (remote work, a region such as Europe, nothing known).
 func countryNameOf(location string) string {
