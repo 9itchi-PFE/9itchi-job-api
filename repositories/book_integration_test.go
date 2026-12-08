@@ -134,8 +134,10 @@ func TestSearchOrders(t *testing.T) {
 	jobs := NewJobRepository(store)
 	ctx := context.Background()
 	now := time.Now().UTC()
+	n := 0
 	add := func(title string, skills []string, closesIn int) {
-		j := job(title, "Co", "Tunis", "internship", "", now)
+		n++ // each offer is posted a minute after the one before
+		j := job(title, "Co", "Tunis", "internship", "", now.Add(time.Duration(n)*time.Minute))
 		j.Skills = skills
 		if closesIn > 0 {
 			c := now.Truncate(24*time.Hour).AddDate(0, 0, closesIn)
@@ -159,10 +161,10 @@ func TestSearchOrders(t *testing.T) {
 		}
 		return out
 	}
-	assert.Equal(t, []string{"full", "half", "none", "open"}, titles(db.JobFilter{Order: db.OrderMatch, MatchSkills: []string{"c++"}}),
-		"share of the offer's skills on the CV, case-insensitive, then closing soonest")
+	assert.Equal(t, []string{"full", "half", "open", "none"}, titles(db.JobFilter{Order: db.OrderMatch, MatchSkills: []string{"c++"}}),
+		"share of the offer's skills on the CV, case-insensitive, then newest")
 	assert.Equal(t, []string{"none", "half", "full", "open"}, titles(db.JobFilter{Order: db.OrderClosing}))
-	assert.Equal(t, []string{"half", "none", "open"}, titles(db.JobFilter{Order: db.OrderMatch, MatchSkills: []string{"c++"}, ExcludeID: idOf(t, jobs, "full")}))
+	assert.Equal(t, []string{"half", "open", "none"}, titles(db.JobFilter{Order: db.OrderMatch, MatchSkills: []string{"c++"}, ExcludeID: idOf(t, jobs, "full")}))
 
 	_, n, err := jobs.Search(ctx, db.JobFilter{})
 	require.NoError(t, err)
