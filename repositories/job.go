@@ -242,7 +242,7 @@ func (r *jobRepository) Search(ctx context.Context, f db.JobFilter) ([]*db.JobSu
 	case f.Order == db.OrderClosing:
 		order = "closes_on ASC NULLS LAST, posted_at DESC, id"
 	case f.Order == db.OrderMatch && (len(f.MatchSkills) > 0 || f.UserID != ""):
-		order = "match_score DESC NULLS LAST, closes_on ASC NULLS LAST, posted_at DESC, id"
+		order = "match_score DESC NULLS LAST, posted_at DESC, id"
 	}
 	stmt := "SELECT " + summaryColumns + ", " + saved + ", " + matchExpr + " AS match_score FROM jobs" + me + where +
 		" ORDER BY " + order + " LIMIT " + q.arg(f.Limit) + " OFFSET " + q.arg(f.Offset)
