@@ -372,9 +372,9 @@ func TestMatchScore(t *testing.T) {
 		assert.Nil(t, s, "no skills: no score")
 	}
 	got := scores(db.JobFilter{MatchSkills: []string{"go"}})
-	assert.Equal(t, 50, *got["half"], "share of the offer's skills covered")
-	assert.Equal(t, 100, *got["full"])
-	assert.Equal(t, 100, *got["text"], "an offer without skills: the student's skills its text names")
+	assert.Equal(t, 33, *got["half"], "share of the offer's skills covered, out of at least 3")
+	assert.Equal(t, 33, *got["full"], "one skill named and on the CV is no 100 %")
+	assert.Equal(t, 20, *got["text"], "an offer without skills: the student's skills its text names, out of 5")
 	assert.Equal(t, 0, *got["none"])
 
 	// The skills of the student's preferences count too.
@@ -383,12 +383,12 @@ func TestMatchScore(t *testing.T) {
 		WorkModes: []string{}, Durations: []int16{}})
 	require.NoError(t, err)
 	got = scores(db.JobFilter{UserID: user, MatchSkills: []string{"go"}})
-	assert.Equal(t, 100, *got["half"])
-	assert.Equal(t, 67, *got["text"], "go and docker of 3 skills")
+	assert.Equal(t, 67, *got["half"])
+	assert.Equal(t, 40, *got["text"], "go and docker, out of 5")
 	rows, _, err := jobs.Search(ctx, db.JobFilter{UserID: user, Order: db.OrderMatch, Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, rows, 4)
 	assert.ElementsMatch(t, []string{"half", "text"}, []string{rows[0].Title, rows[1].Title}, "sort=match uses the preferences' skills alone")
-	assert.Equal(t, 50, *rows[1].MatchScore)
+	assert.Equal(t, 20, *rows[1].MatchScore, "docker, out of 5")
 	assert.Equal(t, 0, *rows[3].MatchScore)
 }

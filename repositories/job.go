@@ -70,10 +70,14 @@ const jobColumns = `id, title, company, location, contract_type, source_url, sou
   review_status, origin, source_id, reviewed_at, review_note, created_at, updated_at`
 
 // matchExpr is how well the student's skills (me.ss) fit an offer, 0-100, NULL when the student has none: the share of
-// the offer's skills they cover, or, for an offer listing no skills, how many of them its text names (out of at most 5).
+// the offer's skills they cover, counted out of at least 3 (an offer naming one skill the CV has is no 100 %), or, for
+// an offer listing no skills, how many of them its text names, out of 5.
 const matchExpr = `CASE WHEN cardinality(me.ss) = 0 THEN NULL
-  WHEN cardinality(skills) > 0 THEN round(100.0 * (SELECT count(*) FROM unnest(skills) sk WHERE lower(sk) = ANY(me.ss)) / cardinality(skills))::int
-  ELSE least(100, round(100.0 * (SELECT count(*) FROM unnest(me.ss) s WHERE search @@ plainto_tsquery('simple', s)) / least(cardinality(me.ss), 5)))::int END`
+  WHEN cardinality(skills) > 0 THEN round(100.0 * (SELECT count(*) FROM unnest(skills) sk WHERE lower(sk) = ANY(me.ss)) / greatest(cardinality(skills), 3))::int
+  ELSE least(100, round(100.0 * (SELECT count(*) FROM unnest(me.ss) s WHERE search @@ plainto_tsquery('simple', s)) / 5))::int END`
+
+// pfeExpr tells a PFE opportunity: a book topic, an internship, or a title naming a PFE or an internship.
+const pfeExpr = `(origin = 'book' OR contract_type = 'internship' OR title ~* '\m(pfe|stage|stagiaire|intern|internship|fin d.?[ée]tudes)')`
 
 // likeEscaper escapes ILIKE wildcards in user input.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -242,7 +246,8 @@ func (r *jobRepository) Search(ctx context.Context, f db.JobFilter) ([]*db.JobSu
 	case f.Order == db.OrderClosing:
 		order = "closes_on ASC NULLS LAST, posted_at DESC, id"
 	case f.Order == db.OrderMatch && (len(f.MatchSkills) > 0 || f.UserID != ""):
-		order = "match_score DESC NULLS LAST, posted_at DESC, id"
+		// PFE opportunities first, then the best fit, then the newest.
+		order = pfeExpr + " DESC, match_score DESC NULLS LAST, posted_at DESC, id"
 	}
 	stmt := "SELECT " + summaryColumns + ", " + saved + ", " + matchExpr + " AS match_score FROM jobs" + me + where +
 		" ORDER BY " + order + " LIMIT " + q.arg(f.Limit) + " OFFSET " + q.arg(f.Offset)
