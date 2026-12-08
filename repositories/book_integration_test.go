@@ -137,7 +137,11 @@ func TestSearchOrders(t *testing.T) {
 	n := 0
 	add := func(title string, skills []string, closesIn int) {
 		n++ // each offer is posted a minute after the one before
-		j := job(title, "Co", "Tunis", "internship", "", now.Add(time.Duration(n)*time.Minute))
+		contract := "internship"
+		if title == "senior" {
+			contract = "full_time"
+		}
+		j := job(title, "Co", "Tunis", contract, "", now.Add(time.Duration(n)*time.Minute))
 		j.Skills = skills
 		if closesIn > 0 {
 			c := now.Truncate(24*time.Hour).AddDate(0, 0, closesIn)
@@ -146,10 +150,11 @@ func TestSearchOrders(t *testing.T) {
 		_, _, err := jobs.Upsert(ctx, j)
 		require.NoError(t, err)
 	}
-	add("half", []string{"C++", "Go"}, 20)
+	add("half", []string{"C++", "Go", "Docker", "Rust"}, 20)
 	add("full", []string{"c++"}, 30)
 	add("none", []string{"Java", "Spring", "SQL"}, 3)
 	add("open", nil, 0)
+	add("senior", []string{"c++"}, 0)
 
 	titles := func(f db.JobFilter) []string {
 		f.Limit = 10
@@ -161,16 +166,16 @@ func TestSearchOrders(t *testing.T) {
 		}
 		return out
 	}
-	assert.Equal(t, []string{"full", "half", "open", "none"}, titles(db.JobFilter{Order: db.OrderMatch, MatchSkills: []string{"c++"}}),
-		"share of the offer's skills on the CV, case-insensitive, then newest")
-	assert.Equal(t, []string{"none", "half", "full", "open"}, titles(db.JobFilter{Order: db.OrderClosing}))
-	assert.Equal(t, []string{"half", "open", "none"}, titles(db.JobFilter{Order: db.OrderMatch, MatchSkills: []string{"c++"}, ExcludeID: idOf(t, jobs, "full")}))
+	assert.Equal(t, []string{"full", "half", "open", "none", "senior"}, titles(db.JobFilter{Order: db.OrderMatch, MatchSkills: []string{"c++"}}),
+		"PFE offers first, then share of the offer's skills on the CV, case-insensitive, then newest")
+	assert.Equal(t, []string{"none", "half", "full", "senior", "open"}, titles(db.JobFilter{Order: db.OrderClosing}))
+	assert.Equal(t, []string{"half", "open", "none", "senior"}, titles(db.JobFilter{Order: db.OrderMatch, MatchSkills: []string{"c++"}, ExcludeID: idOf(t, jobs, "full")}))
 
 	_, n, err := jobs.Search(ctx, db.JobFilter{})
 	require.NoError(t, err)
-	assert.Equal(t, 4, n, "limit 0 counts only")
+	assert.Equal(t, 5, n, "limit 0 counts only")
 
-	assert.ElementsMatch(t, []string{"full", "half"}, titles(db.JobFilter{Query: "C++"}), "a query naming a skill finds the offers listing it")
+	assert.ElementsMatch(t, []string{"full", "half", "senior"}, titles(db.JobFilter{Query: "C++"}), "a query naming a skill finds the offers listing it")
 }
 
 func idOf(t *testing.T, jobs JobRepository, title string) string {
