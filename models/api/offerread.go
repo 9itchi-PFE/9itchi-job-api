@@ -15,4 +15,7 @@ type ReadOfferResponse struct {
 	Location    string `json:"location"`
 	Description string `json:"description"`
 	ApplyEmail  string `json:"apply_email"`
+	// CompanyDomain is the company's own site when the offer shows it (its apply address, else its link when that is
+	// the company's own site, never a job board or an agency); "" when it does not.
+	CompanyDomain string `json:"company_domain"`
 }

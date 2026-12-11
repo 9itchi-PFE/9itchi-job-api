@@ -52,6 +52,29 @@ func TestCompanyDomain(t *testing.T) {
 	}
 }
 
+func TestCompanyDomainFor(t *testing.T) {
+	own := []string{"https://9itchi-pfe.com/offres/abc"}
+	for _, c := range []struct {
+		name, company string
+		emails, links []string
+		want          string
+	}{
+		{"own site is never a company", "Telnet", nil, own, ""},
+		{"address wins over the own site", "Telnet", []string{"rh@groupe-telnet.net"}, own, "groupe-telnet.net"},
+		{"agency careers site", "KPMG Tunisie", nil, []string{"https://www.lyzy.io/jobs/1"}, ""},
+		{"recruiting agency", "Canonical", nil, []string{"https://talents.lecloudfacile.com/x"}, ""},
+		{"student job board", "AquaDeep", nil, []string{"https://stage.tn/offre/1"}, ""},
+		{"aggregator", "Jobs Pro", nil, []string{"https://outdoorcrafted.com/job"}, ""},
+		{"own link carries the name", "Enova Robotics", nil, []string{"https://www.enovarobotics.eu/careers"}, "enovarobotics.eu"},
+		{"name with a group word", "OneTech Business Solutions", nil, []string{"https://careers.onetech-group.com/x"}, "onetech-group.com"},
+		{"short name", "MSA", nil, []string{"https://msasafety.com/jobs"}, "msasafety.com"},
+		{"country second level", "Acme", nil, []string{"https://www.acme.co.uk/jobs"}, "acme.co.uk"},
+		{"generic word alone is no match", "Tunisie Solutions", nil, []string{"https://solutions.example.com/x"}, ""},
+	} {
+		assert.Equal(t, c.want, companyDomainFor(c.company, c.emails, c.links), c.name)
+	}
+}
+
 func TestNormalizeAndMatchTerms(t *testing.T) {
 	terms := normalizeTerms([]string{" Développeur ", "Data Science", "développeur", "Full-Stack", "  ", "C++"})
 	assert.Equal(t, []string{"developpeur", "data science", "full stack", "c"}, terms)
