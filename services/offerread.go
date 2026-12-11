@@ -64,6 +64,7 @@ func (s *offerReadService) Read(ctx context.Context, req api.ReadOfferRequest) (
 		}
 		if p.Title != "" && len(p.Text) >= minStructured {
 			res.Title, res.Company, res.Location, res.Description = p.Title, p.Company, p.Location, p.Text
+			res.CompanyDomain = companyDomainFor(res.Company, nil, []string{u.String()})
 			return res, nil
 		}
 		hint, text = p, join2(p.Title, p.Text)
@@ -81,6 +82,7 @@ func (s *offerReadService) Read(ctx context.Context, req api.ReadOfferRequest) (
 	res.Location = firstOf(offer.Location, hint.Location)
 	res.Description = firstOf(offer.Description, text)
 	res.ApplyEmail = offer.ApplyEmail
+	res.CompanyDomain = companyDomainFor(res.Company, []string{res.ApplyEmail}, []string{u.String()})
 	return res, nil
 }
 

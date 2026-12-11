@@ -69,7 +69,9 @@ var jobBoardHosts = labelSet("linkedin", "lnkd", "indeed", "tanitjobs", "keejob"
 	"greenhouse", "workable", "smartrecruiters", "recruitee", "adzuna", "jsearch", "theirstack", "careerjet", "remoteok",
 	"remotive", "himalayas", "jobicy", "arbeitnow", "landingjobs", "weworkremotely", "glassdoor", "monster", "jobteaser",
 	"hellowork", "optioncarriere", "jooble", "bayt", "emploitunisie", "farojob", "ashbyhq", "teamtailor", "jobvite",
-	"myworkdayjobs", "workday", "bamboohr", "breezy", "personio", "taleo", "icims", "successfactors", "join")
+	"myworkdayjobs", "workday", "bamboohr", "breezy", "personio", "taleo", "icims", "successfactors", "join",
+	// the app's own site (a book offer links to its 9itchi page) and Tunisian student boards and recruiting agencies
+	"9itchi-pfe", "stage", "hi-interns", "lecloudfacile", "tunisieannonces", "novojob")
 
 // jobBoardSuffixes are job boards whose name is split by a dot.
 var jobBoardSuffixes = []string{"landing.jobs", "forms.gle", "docs.google.com", "forms.office.com"}
@@ -117,7 +119,7 @@ func (s *companySearchService) Search(ctx context.Context, req api.CompanySearch
 		c := api.CompanyMatch{
 			Company:      strings.TrimSpace(r.Company),
 			CompanyKey:   CompanyKey(r.Company),
-			Domain:       companyDomain(r.ApplyEmails, r.URLs),
+			Domain:       companyDomainFor(r.Company, r.ApplyEmails, r.URLs),
 			Description:  clip(strings.TrimSpace(r.Description), companyDescription),
 			City:         cityOf(r.Location),
 			Country:      country,
@@ -221,6 +223,50 @@ func companyDomain(emails, links []string) string {
 		}
 	}
 	return ""
+}
+
+// companyDomainFor is companyDomain for a company named in an offer: the host of its recruiter address, else the
+// host of an offer link that is not a job board, ATS or the app's own site and that looks like the company's name
+// (« Telnet » -> groupe-telnet.net, never an agency's careers site or a job board found in the link). An address is
+// the company's own mailbox, so it is trusted; a link is only kept when its host carries a word of the name.
+func companyDomainFor(company string, emails, links []string) string {
+	if d := companyDomain(emails, nil); d != "" {
+		return d
+	}
+	if d := companyDomain(nil, links); d != "" && hostResembles(company, d) {
+		return d
+	}
+	return ""
+}
+
+// nameNoise are words of a company name that say nothing about its site.
+var nameNoise = labelSet("group", "groupe", "tunisie", "tunisia", "tunis", "solutions", "solution", "business", "technologies",
+	"technology", "tech", "consulting", "services", "service", "software", "systems", "system", "digital", "international",
+	"engineering", "company", "the", "and", "pour", "des", "les", "societe", "holding", "corp", "inc", "ltd", "llc", "sarl", "suarl")
+
+// secondLevels are the labels that sit before a country code in a host (acme.co.uk).
+var secondLevels = labelSet("co", "com", "org", "net", "gov", "edu", "ac", "gouv")
+
+// hostResembles reports whether the host's registrable name carries a word of the company name (3 letters or more,
+// words that fit any company out), or the company's name carries the whole host name (4 letters or more).
+func hostResembles(company, host string) bool {
+	labels := strings.Split(strings.TrimPrefix(strings.ToLower(host), "www."), ".")
+	if len(labels) < 2 {
+		return false
+	}
+	name := labels[len(labels)-2]
+	if len(labels) >= 3 && secondLevels[name] {
+		name = labels[len(labels)-3]
+	}
+	name = strings.ReplaceAll(fold(name), "-", "")
+	joined := strings.Builder{}
+	for _, w := range strings.FieldsFunc(fold(company), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		joined.WriteString(w)
+		if len(w) >= 3 && !nameNoise[w] && strings.Contains(name, w) {
+			return true
+		}
+	}
+	return len(name) >= 4 && strings.Contains(joined.String(), name)
 }
 
 // ownHost is host in lower case without www. or a careers label, or "" when it is an address, has no dot, or one of

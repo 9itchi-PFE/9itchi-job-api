@@ -38,7 +38,7 @@ func TestOfferReadText(t *testing.T) {
 	require.Nil(t, apiErr)
 	assert.Empty(t, pages.got, "pasted text: the link is not fetched")
 	assert.Equal(t, &api.ReadOfferResponse{Source: "linkedin", Title: "Stage PFE DevOps", Company: "Vermeg", Location: "Tunis",
-		Description: "Stage PFE DevOps chez Vermeg", ApplyEmail: "rh@vermeg.example"}, res)
+		Description: "Stage PFE DevOps chez Vermeg", ApplyEmail: "rh@vermeg.example", CompanyDomain: "vermeg.example"}, res)
 	require.Len(t, x.calls, 1)
 	assert.Equal(t, "Stage PFE DevOps chez Vermeg", x.calls[0].Text)
 	assert.Equal(t, fixedNow.UTC().Format("2006-01-02"), x.calls[0].Today)
@@ -79,7 +79,7 @@ func TestOfferReadStructuredSkipsAI(t *testing.T) {
 	res, apiErr := newOfferRead(pages, x).Read(context.Background(), api.ReadOfferRequest{URL: "https://careers.vermeg.example/jobs/1"})
 	require.Nil(t, apiErr)
 	assert.Empty(t, x.calls, "JobPosting data with a real description needs no AI")
-	assert.Equal(t, &api.ReadOfferResponse{Source: "careers.vermeg.example", Title: "Stage PFE Cloud", Company: "Vermeg", Location: "Tunis", Description: desc}, res)
+	assert.Equal(t, &api.ReadOfferResponse{Source: "careers.vermeg.example", Title: "Stage PFE Cloud", Company: "Vermeg", Location: "Tunis", Description: desc, CompanyDomain: "vermeg.example"}, res)
 	assert.Equal(t, []string{"https://careers.vermeg.example/jobs/1"}, pages.got)
 }
 
@@ -94,6 +94,16 @@ func TestOfferReadAIFallback(t *testing.T) {
 	assert.Equal(t, "Stage PFE Data", res.Title)
 	assert.Equal(t, "Vermeg", res.Company, "the page's company when the AI finds none")
 	assert.Equal(t, "Tableaux de bord.", res.Description)
+	assert.Equal(t, "vermeg.example", res.CompanyDomain, "the page is the company's own site")
+
+	// A job board or an agency is not the company's site.
+	board := &fakePages{posting: feeds.Posting{Title: "Stage PFE", Company: "Vermeg", Location: "Tunis", Text: strings.Repeat("Go et Kubernetes. ", 20)}}
+	res, apiErr = newOfferRead(board, &fakeExtractor{}).Read(context.Background(), api.ReadOfferRequest{URL: "https://www.tanitjobs.com/job/1"})
+	require.Nil(t, apiErr)
+	assert.Empty(t, res.CompanyDomain)
+	res, apiErr = newOfferRead(board, &fakeExtractor{}).Read(context.Background(), api.ReadOfferRequest{URL: "https://talents.lecloudfacile.com/o/1"})
+	require.Nil(t, apiErr)
+	assert.Empty(t, res.CompanyDomain, "an agency's page does not carry the company's name")
 
 	// A plain page: no title, the AI reads its text.
 	pages = &fakePages{posting: feeds.Posting{Text: "Rien ici."}}
