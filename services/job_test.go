@@ -184,6 +184,20 @@ func TestGetJob(t *testing.T) {
 	}
 }
 
+func TestGetJobCarriesTheCompanyDomain(t *testing.T) {
+	const id = "123e4567-e89b-12d3-a456-426614174000"
+	mail := "rh@vermeg.com.tn"
+	get := func(j *db.Job) string {
+		repo := &mocks.JobRepository{GetByIDFn: func(context.Context, string) (*db.Job, error) { j.ID = id; return j, nil }}
+		res, apiErr := newSvc(repo).GetJob(context.Background(), userID, id)
+		require.Nil(t, apiErr)
+		return res.CompanyDomain
+	}
+	assert.Equal(t, "vermeg.com.tn", get(&db.Job{Company: "Vermeg", ApplyEmail: &mail, SourceURL: "https://www.tanitjobs.com/job/1"}), "the apply address is the company's own")
+	assert.Equal(t, "vermeg.com", get(&db.Job{Company: "Vermeg", SourceURL: "https://careers.vermeg.com/jobs/1"}), "the company's own careers page")
+	assert.Empty(t, get(&db.Job{Company: "Vermeg", SourceURL: "https://www.tanitjobs.com/job/1"}), "a job board is not the company")
+}
+
 func TestRecommendedIsTheFirstPageOfForYou(t *testing.T) {
 	var got db.JobFilter
 	repo := &mocks.JobRepository{SearchFn: func(_ context.Context, f db.JobFilter) ([]*db.JobSummary, int, error) {

@@ -90,6 +90,9 @@ type JobResponse struct {
 	Places         *int      `json:"places"`
 	Topic          *string   `json:"topic"`
 	Saved          bool      `json:"saved"`
+	// CompanyDomain is the company's own site read from its apply address or its offer link ("" when unknown): the
+	// student's recruiter lookup goes to this company, not to a namesake.
+	CompanyDomain string `json:"company_domain"`
 	// Book is the PFE book the offer comes from (null when it does not come from one).
 	Book      *BookBrief `json:"book"`
 	CreatedAt time.Time  `json:"created_at"`
