@@ -426,6 +426,11 @@ func (s *jobService) GetJob(ctx context.Context, userID string, id string) (*api
 		return nil, notFound("job")
 	}
 	res := mapping.ToJobResponse(j)
+	var emails []string
+	if j.ApplyEmail != nil {
+		emails = []string{*j.ApplyEmail}
+	}
+	res.CompanyDomain = companyDomainFor(j.Company, emails, []string{j.SourceURL})
 	if res.Saved, err = s.repo.IsSaved(ctx, userID, j.ID); err != nil {
 		return nil, internalError("is saved", err)
 	}
