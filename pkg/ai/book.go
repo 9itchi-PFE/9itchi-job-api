@@ -1,13 +1,7 @@
 package ai
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"strings"
 	"time"
 )
 
@@ -59,41 +53,9 @@ type Book struct {
 
 // ExtractBook asks ai-api to read a run of pages of a PFE book. The pages are never logged.
 func (c *Client) ExtractBook(ctx context.Context, req BookRequest) (*Book, error) {
-	if c == nil || c.BaseURL == "" {
-		return nil, ErrUnavailable
-	}
-	body, err := json.Marshal(req)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, bookTimeout)
-	defer cancel()
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+"/ai/books/extract", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	hr.Header.Set("Content-Type", "application/json")
-	hr.Header.Set("x-api-key", c.APIKey)
-	// The client's own timeout is made for one offer; the context above bounds this call.
-	hc := &http.Client{Transport: c.HTTP.Transport}
-	resp, err := hc.Do(hr)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	switch {
-	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusRequestEntityTooLarge:
-		return nil, fmt.Errorf("ai-api refused the pages")
-	case resp.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
-	}
 	var out Book
-	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, fmt.Errorf("%w: unreadable reply", ErrUnavailable)
+	if err := c.post(ctx, "/ai/books/extract", req, &out, bookTimeout, 4<<20, "pages"); err != nil {
+		return nil, unavailableOnEnd(err)
 	}
 	return &out, nil
 }

@@ -28,7 +28,7 @@ func TestExtractOffer(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := New(srv.URL+"/", "key")
+	c := fast(New(srv.URL+"/", "key"))
 	o, err := c.ExtractOffer(context.Background(), ExtractRequest{Text: "Stage PFE", Company: "Acme"})
 	require.NoError(t, err)
 	assert.True(t, o.IsPFE)
@@ -61,7 +61,7 @@ func TestExtractBook(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := New(srv.URL+"/", "key")
+	c := fast(New(srv.URL+"/", "key"))
 	page := func(text string) BookRequest { return BookRequest{Pages: []BookPage{{Page: 3, Text: text}}} }
 	b, err := c.ExtractBook(context.Background(), page("Sujet NP-01"))
 	require.NoError(t, err)

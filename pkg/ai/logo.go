@@ -1,14 +1,8 @@
 package ai
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"strings"
 )
 
 // LogoImage is an image sent to ai-api, in base64.
@@ -62,42 +56,5 @@ func (c *Client) CheckLogo(ctx context.Context, req LogoCheckRequest) (bool, err
 }
 
 func (c *Client) postLogo(ctx context.Context, path string, in, out any) error {
-	if c == nil || c.BaseURL == "" {
-		return ErrUnavailable
-	}
-	body, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+path, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	hr.Header.Set("Content-Type", "application/json")
-	hr.Header.Set("x-api-key", c.APIKey)
-	resp, err := c.HTTP.Do(hr)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err() // the caller gave up: not an outage
-		}
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	switch {
-	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusRequestEntityTooLarge:
-		return fmt.Errorf("ai-api refused the image")
-	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
-	}
-	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("%w: unreadable reply", ErrUnavailable)
-	}
-	return nil
+	return c.post(ctx, path, in, out, attemptTimeout, 1<<16, "image")
 }

@@ -33,7 +33,7 @@ func TestLogoCalls(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := New(srv.URL, "key")
+	c := fast(New(srv.URL, "key"))
 	img := PNGImage([]byte("\x89PNG\r\n\x1a\n"))
 	box, err := c.LocateLogo(context.Background(), LogoLocateRequest{Company: "Acme", Image: img})
 	require.NoError(t, err)
@@ -59,7 +59,7 @@ func TestLogoCallCancelledIsNoOutage(t *testing.T) {
 	defer close(release)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err := New(srv.URL, "key").CheckLogo(ctx, LogoCheckRequest{Company: "Acme"})
+	_, err := fast(New(srv.URL, "key")).CheckLogo(ctx, LogoCheckRequest{Company: "Acme"})
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.False(t, errors.Is(err, ErrUnavailable))
 }

@@ -49,6 +49,10 @@ const (
 // errAdminLogo means the company already has a logo an admin uploaded.
 var errAdminLogo = errors.New("this company already has a logo uploaded by the team")
 
+// errAIDown ends a search that could not check a candidate because ai-api was down: the company waits for its turn
+// again instead of being counted as a miss.
+var errAIDown = errors.New("ai-api could not check the logo")
+
 // LogoAI finds a logo on a book cover and checks a found logo is the company's (pkg/ai.Client).
 type LogoAI interface {
 	LocateLogo(ctx context.Context, req ai.LogoLocateRequest) (*ai.LogoBox, error)
@@ -208,6 +212,8 @@ func (s *logoFinderService) Find(ctx context.Context, company string) (*api.Logo
 	switch {
 	case errors.Is(err, errAdminLogo):
 		return nil, &models.ApiError{Code: http.StatusConflict, Error: err}
+	case errors.Is(err, errAIDown):
+		return nil, &models.ApiError{Code: http.StatusServiceUnavailable, Error: errors.New("the AI cannot check the logo right now; try again later")}
 	case err != nil:
 		return nil, internalError("logo find", err)
 	case l == nil:
@@ -278,6 +284,7 @@ func (s *logoFinderService) search1(ctx context.Context, key, company, bookID st
 		}
 	}
 	var domains []domainHint
+	aiDown := false
 	add := func(d string, trusted bool) {
 		d = logos.Registrable(strings.ToLower(d))
 		if !logos.ValidDomain(d) || d == s.site {
@@ -294,7 +301,7 @@ func (s *logoFinderService) search1(ctx context.Context, key, company, bookID st
 	add(companyDomain(nil, s.offSite(hints.Links)), true)
 	add(companyDomain(hints.Emails, nil), true)
 	for _, h := range domains {
-		if c, ok := s.search.Find(ctx, h.domain, s.checker(ctx, company, h, &last)); ok {
+		if c, ok := s.search.Find(ctx, h.domain, s.checker(ctx, company, h, &last, &aiDown)); ok {
 			return s.save(ctx, key, company, c.PNG, c.Source)
 		}
 		if ctx.Err() != nil {
@@ -306,16 +313,20 @@ func (s *logoFinderService) search1(ctx context.Context, key, company, bookID st
 	add(s.search.GuessDomain(ctx, company), false)
 	if len(domains) > named {
 		h := domains[named]
-		if c, ok := s.search.Find(ctx, h.domain, s.checker(ctx, company, h, &last)); ok {
+		if c, ok := s.search.Find(ctx, h.domain, s.checker(ctx, company, h, &last, &aiDown)); ok {
 			return s.save(ctx, key, company, c.PNG, c.Source)
 		}
+	}
+	if aiDown {
+		return nil, last, errAIDown
 	}
 	return nil, last, nil
 }
 
 // checker accepts an image ai-api says is the company's logo. When ai-api is down, only a domain the book or the
-// offers name is trusted without the check; a guessed one is not.
-func (s *logoFinderService) checker(ctx context.Context, company string, h domainHint, last *string) func(logos.Candidate) bool {
+// offers name is trusted without the check; a guessed one is not, and *down is set so that the search is retried
+// later instead of counted as a miss.
+func (s *logoFinderService) checker(ctx context.Context, company string, h domainHint, last *string, down *bool) func(logos.Candidate) bool {
 	checks := 0
 	return func(c logos.Candidate) bool {
 		*last = c.Source
@@ -326,7 +337,13 @@ func (s *logoFinderService) checker(ctx context.Context, company string, h domai
 		ok, err := s.ai.CheckLogo(ctx, ai.LogoCheckRequest{Company: company, Domain: h.domain, Image: ai.PNGImage(c.PNG)})
 		if err != nil {
 			// A search cut short is no outage: nothing unchecked is kept.
-			return ctx.Err() == nil && errors.Is(err, ai.ErrUnavailable) && h.trusted
+			if ctx.Err() != nil || !errors.Is(err, ai.ErrUnavailable) {
+				return false
+			}
+			if !h.trusted {
+				*down = true
+			}
+			return h.trusted
 		}
 		return ok
 	}

@@ -257,8 +257,13 @@ func TestCheckGate(t *testing.T) {
 				return
 			}
 			require.NotNil(t, apiErr)
-			assert.Equal(t, http.StatusNotFound, apiErr.Code)
 			assert.Empty(t, repo.saved)
+			if tc.name == "AI down, guessed domain" {
+				assert.Equal(t, http.StatusServiceUnavailable, apiErr.Code)
+				assert.Empty(t, repo.tries, "ai-api was down: no miss, the company keeps its turn")
+				return
+			}
+			assert.Equal(t, http.StatusNotFound, apiErr.Code)
 			assert.Equal(t, 1, repo.tries["acme"], "the miss is recorded")
 			assert.Equal(t, logos.SourceSite, repo.last["acme"])
 		})
@@ -442,12 +447,20 @@ func TestCheckerRejectsWhenTheSearchIsCancelled(t *testing.T) {
 	a := &fakeLogoAI{check: func(ai.LogoCheckRequest) (bool, error) { return false, ai.ErrUnavailable }}
 	svc := newTestLogoFinder(newFakeLogoAuto(), &fakeLogoBooks{}, &fakeLogoSearch{}, nil, a)
 	var last string
+	down := false
 	trusted := domainHint{domain: "acme.tn", trusted: true}
-	assert.True(t, svc.checker(context.Background(), "Acme", trusted, &last)(site(t, 100)), "a real outage: trusted")
+	assert.True(t, svc.checker(context.Background(), "Acme", trusted, &last, &down)(site(t, 100)), "a real outage: trusted")
+	assert.False(t, down, "a trusted domain needs no retry")
+	guessed := domainHint{domain: "acme.com"}
+	assert.False(t, svc.checker(context.Background(), "Acme", guessed, &last, &down)(site(t, 100)))
+	assert.True(t, down, "a guessed domain unchecked is retried later")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	assert.False(t, svc.checker(ctx, "Acme", trusted, &last)(site(t, 100)), "cancelled: nothing unchecked is kept")
+	down = false
+	assert.False(t, svc.checker(ctx, "Acme", trusted, &last, &down)(site(t, 100)), "cancelled: nothing unchecked is kept")
+	assert.False(t, svc.checker(ctx, "Acme", guessed, &last, &down)(site(t, 100)))
+	assert.False(t, down, "cancelled is not an outage")
 }
 
 func TestHugeCoverIsRefused(t *testing.T) {
