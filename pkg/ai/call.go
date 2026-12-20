@@ -20,6 +20,10 @@ const (
 	maxAttempts = 3
 	// minRetryWindow: a retry is not started when the caller's deadline leaves less than this after the pause.
 	minRetryWindow = 10 * time.Second
+	// budgetMargin is added to an attempt's timeout to give a call's total budget (105 s for an offer, behind nginx's 120 s).
+	budgetMargin = 5 * time.Second
+	// slowAttempt: a failed attempt that took longer is not tried again (a long provider walk ended in an error).
+	slowAttempt = 20 * time.Second
 	// inflightGrace is how long a call already sent may go on after the caller's context ends (the batch moved on):
 	// its answer is usually seconds away and the provider call is paid for.
 	inflightGrace = 15 * time.Second
@@ -45,9 +49,25 @@ func (c *Client) grace() time.Duration {
 	return inflightGrace
 }
 
+// budget is the most a call (every attempt and pause) may take: nginx cuts a request at 120 s, so a retry that
+// cannot finish before then only ends in a raw 504 for the user. A call with a longer attempt (books) keeps its own.
+func (c *Client) budget(timeout time.Duration) time.Duration {
+	if c.Budget > 0 {
+		return c.Budget
+	}
+	return timeout + budgetMargin
+}
+
+func (c *Client) slowAttempt() time.Duration {
+	if c.SlowAfter > 0 {
+		return c.SlowAfter
+	}
+	return slowAttempt
+}
+
 // post sends one JSON call to ai-api and decodes the reply into out. Transient failures are tried again with a
-// growing pause; a call that timed out is not (ai-api is slow, not failed). refused names what a 400/413 means. The
-// request and reply bodies are never logged.
+// growing pause, within the call's budget; a call that timed out, or whose failed attempt was already slow, is not
+// (ai-api is slow, not failed). refused names what a 400/413 means. The request and reply bodies are never logged.
 func (c *Client) post(ctx context.Context, path string, in, out any, timeout time.Duration, maxReply int64, refused string) error {
 	if c == nil || c.BaseURL == "" {
 		return ErrUnavailable
@@ -56,18 +76,22 @@ func (c *Client) post(ctx context.Context, path string, in, out any, timeout tim
 	if err != nil {
 		return err
 	}
+	start := time.Now()
+	budget := c.budget(timeout)
 	var last error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		retry, err := c.once(ctx, path, body, out, timeout, maxReply, refused)
+		began := time.Now()
+		retry, err := c.once(ctx, path, body, out, min(timeout, budget-time.Since(start)), maxReply, refused)
 		if err == nil || !retry {
 			return err
 		}
 		last = err
 		pause := c.backoff(attempt)
-		if attempt == maxAttempts || remaining(ctx) < pause+minRetryWindow {
+		if attempt == maxAttempts || time.Since(began) > c.slowAttempt() ||
+			time.Since(start)+pause+minRetryWindow > budget || remaining(ctx) < pause+minRetryWindow {
 			break
 		}
 		select {
@@ -77,6 +101,16 @@ func (c *Client) post(ctx context.Context, path string, in, out any, timeout tim
 		}
 	}
 	return last
+}
+
+// unavailableOnEnd makes a call cut by its caller's context an ErrUnavailable too (the context error stays
+// reachable): callers of offer and book reads tell the user "try again later", not "unreadable". Logo calls do not
+// use it: they tell a gave-up caller from an outage.
+func unavailableOnEnd(err error) error {
+	if (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) && !errors.Is(err, ErrUnavailable) {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return err
 }
 
 func remaining(ctx context.Context) time.Duration {

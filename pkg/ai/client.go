@@ -15,6 +15,10 @@ type Client struct {
 	// after its caller's context ends (default inflightGrace). Zero values are the defaults; tests set them.
 	Backoff func(attempt int) time.Duration
 	Grace   time.Duration
+	// Budget (default attempt timeout + 5 s) is the most a call with its retries may take; SlowAfter (default 20 s)
+	// the length of a failed attempt after which it is not tried again.
+	Budget    time.Duration
+	SlowAfter time.Duration
 }
 
 func New(baseURL, apiKey string) *Client {

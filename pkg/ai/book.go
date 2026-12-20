@@ -55,7 +55,7 @@ type Book struct {
 func (c *Client) ExtractBook(ctx context.Context, req BookRequest) (*Book, error) {
 	var out Book
 	if err := c.post(ctx, "/ai/books/extract", req, &out, bookTimeout, 4<<20, "pages"); err != nil {
-		return nil, err
+		return nil, unavailableOnEnd(err)
 	}
 	return &out, nil
 }

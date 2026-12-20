@@ -39,7 +39,7 @@ type Offer struct {
 func (c *Client) ExtractOffer(ctx context.Context, req ExtractRequest) (*Offer, error) {
 	var out Offer
 	if err := c.post(ctx, "/ai/jobs/extract", req, &out, attemptTimeout, 1<<20, "offer text"); err != nil {
-		return nil, err
+		return nil, unavailableOnEnd(err)
 	}
 	return &out, nil
 }

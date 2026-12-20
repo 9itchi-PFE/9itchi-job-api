@@ -2,7 +2,6 @@ package ai
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -85,13 +84,15 @@ func TestNoRetryWhenTheDeadlineIsNear(t *testing.T) {
 
 func TestCallInFlightSurvivesTheCallerMovingOn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 		_, _ = w.Write([]byte(`{"is_pfe":true,"title":"T"}`))
 	}))
 	defer srv.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(2*time.Millisecond, cancel)
-	o, err := fast(New(srv.URL, "key")).ExtractOffer(ctx, ExtractRequest{Text: "x"})
+	c := fast(New(srv.URL, "key"))
+	c.Grace = 300 * time.Millisecond
+	o, err := c.ExtractOffer(ctx, ExtractRequest{Text: "x"})
 	require.NoError(t, err)
 	assert.Equal(t, "T", o.Title)
 }
@@ -118,6 +119,44 @@ func TestCallStopsAfterTheGrace(t *testing.T) {
 	start := time.Now()
 	_, err := fast(New(srv.URL, "key")).ExtractOffer(ctx, ExtractRequest{Text: "x"})
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.False(t, errors.Is(err, ErrUnavailable))
+	assert.ErrorIs(t, err, ErrUnavailable, "offer readers tell the user to try again later")
 	assert.Less(t, time.Since(start), 2*time.Second)
+}
+
+func TestBookCutByItsCallerIsUnavailableToo(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := fast(New("http://127.0.0.1:1", "key")).ExtractBook(ctx, BookRequest{})
+	assert.ErrorIs(t, err, ErrUnavailable)
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestNoRetryOutsideTheBudgetWithoutDeadline(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		time.Sleep(150 * time.Millisecond)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	c := fast(New(srv.URL, "key"))
+	c.Budget = 200 * time.Millisecond
+	_, err := c.ExtractOffer(context.Background(), ExtractRequest{Text: "x"})
+	assert.ErrorIs(t, err, ErrUnavailable)
+	assert.EqualValues(t, 1, calls.Load(), "the budget is spent: no retry that nginx would cut")
+}
+
+func TestNoRetryAfterASlowFailedAttempt(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		time.Sleep(100 * time.Millisecond)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	c := fast(New(srv.URL, "key"))
+	c.SlowAfter = 50 * time.Millisecond
+	_, err := c.ExtractOffer(context.Background(), ExtractRequest{Text: "x"})
+	assert.ErrorIs(t, err, ErrUnavailable)
+	assert.EqualValues(t, 1, calls.Load())
 }
